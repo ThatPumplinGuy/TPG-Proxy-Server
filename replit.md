@@ -1,45 +1,47 @@
-# [Project name]
+# TPG's Proxy Server!
 
-_Replace the heading above with the project's name, and this line with one sentence describing what this app does for users._
+A dark, browser-style proxy UI backed by Scramjet and Wisp. It recreates the supplied browser design and supports proxied navigation, multiple tabs, search, local bookmarks, quick links, and runtime status.
 
 ## Run & Operate
 
-- `pnpm --filter @workspace/api-server run dev` — run the API server (port 5000)
-- `pnpm run typecheck` — full typecheck across all packages
-- `pnpm run build` — typecheck + build all packages
-- `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
-- `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
-- Required env: `DATABASE_URL` — Postgres connection string
+- `pnpm --filter @workspace/tpgs-proxy-server run dev` — run the web preview
+- `pnpm --filter @workspace/api-server run dev` — run the shared API and Scramjet bootstrap
+- `pnpm run typecheck` — typecheck all workspace packages
+- `pnpm run build` — typecheck and build all packages
+- `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas after an OpenAPI change
 
 ## Stack
 
 - pnpm workspaces, Node.js 24, TypeScript 5.9
-- API: Express 5
-- DB: PostgreSQL + Drizzle ORM
-- Validation: Zod (`zod/v4`), `drizzle-zod`
-- API codegen: Orval (from OpenAPI spec)
-- Build: esbuild (CJS bundle)
+- Frontend: React, Vite, Tailwind CSS
+- API and proxy runtime: Express 5, Scramjet `@mercuryworkshop/proxy-bootstrap`, Wisp
+- API contracts: OpenAPI, Orval, Zod
+- No database is used; browser preferences and bookmarks are stored locally.
 
 ## Where things live
 
-_Populate as you build — short repo map plus pointers to the source-of-truth file for DB schema, API contracts, theme files, etc._
-
-## Architecture decisions
-
-_Populate as you build — non-obvious choices a reader couldn't infer from the code (3-5 bullets)._
+- `artifacts/tpgs-proxy-server/` — browser interface
+- `artifacts/api-server/src/lib/proxy-runtime.ts` — Scramjet bootstrap and Wisp routing
+- `artifacts/api-server/src/routes/proxy-status.ts` — runtime status API
+- `artifacts/api-server/.replit-artifact/artifact.toml` — API and proxy runtime routes
+- `lib/api-spec/openapi.yaml` — API source of truth
 
 ## Product
 
-_Describe the high-level user-facing capabilities of this app once they exist._
+The app routes supported site navigation through Scramjet and Wisp. Search settings, bookmarks, folders, and accent color stay in the current browser's local storage; there is no cloud sync.
 
 ## User preferences
 
-_Populate as you build — explicit user instructions worth remembering across sessions._
+- Use the product name “TPG's Proxy Server!”.
+- Preserve the supplied dark browser-style design.
 
 ## Gotchas
 
-_Populate as you build — sharp edges, "always run X before Y" rules._
+- The API artifact's `paths` must include `/wisp`, `/sw.js`, `/bootstrap-init.js`, `/controller`, `/scram`, and `/clients`; Replit does not forward unlisted WebSocket or asset paths.
+- Scramjet runtime packages are downloaded during API startup, so the server needs outbound network access.
+- Scramjet packages are AGPL-3.0-only; review the license before distributing a modified proxy.
+- Do not publish this as an unrestricted public proxy. Add access controls, rate limits, and abuse monitoring first.
 
 ## Pointers
 
-- See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details
+- See `.local/skills/pnpm-workspace/SKILL.md` for workspace and package conventions.

@@ -1,5 +1,7 @@
 import app from "./app";
+import { createServer } from "node:http";
 import { logger } from "./lib/logger";
+import { routeProxyUpgrade, startProxyRuntime } from "./lib/proxy-runtime";
 
 const rawPort = process.env["PORT"];
 
@@ -15,11 +17,20 @@ if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
 }
 
-app.listen(port, (err) => {
+const server = createServer(app);
+
+server.on("upgrade", (req, socket, head) => {
+  if (!routeProxyUpgrade(req, socket, head)) socket.destroy();
+});
+
+server.listen(port, () => {
+  logger.info({ port }, "Server listening");
+  void startProxyRuntime();
+});
+
+server.on("error", (err) => {
   if (err) {
     logger.error({ err }, "Error listening on port");
     process.exit(1);
   }
-
-  logger.info({ port }, "Server listening");
 });

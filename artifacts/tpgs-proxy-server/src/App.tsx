@@ -1,0 +1,496 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpRight,
+  BookmarkPlus,
+  ChevronDown,
+  Circle,
+  FolderPlus,
+  Globe2,
+  LoaderCircle,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings2,
+  Tag,
+  X,
+} from 'lucide-react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useGetProxyStatus, getGetProxyStatusQueryKey, useHealthCheck, getHealthCheckQueryKey } from '@workspace/api-client-react';
+import type { ProxyStatus } from '@workspace/api-client-react';
+import { ErrorBoundary } from '@/components/error-boundary';
+import { Toaster } from '@/components/ui/toaster';
+import { TooltipProvider } from '@/components/ui/tooltip';
+
+type BookmarkEntry = {
+  id: string;
+  type: 'folder' | 'link';
+  title: string;
+  url?: string;
+  children?: BookmarkEntry[];
+};
+type SearchEngine = { label: string; url: string };
+type TabRecord = { id: string; title: string; url: string; pendingUrl: string; home: boolean };
+type ProxyFrame = {
+  go: (url: string) => Promise<void> | void;
+  back: () => void;
+  forward: () => void;
+  reload: () => void;
+};
+type ScramjetController = {
+  createFrame: (element: HTMLIFrameElement, options: { plugins: unknown[] }) => ProxyFrame;
+};
+type RuntimeUtils = {
+  UrlWatcherPlugin: new (callback: (url: string) => void) => unknown;
+  CatchEscapedLinksPlugin: new (callback: (url: URL) => URL) => unknown;
+  HttpCachePlugin: new () => unknown;
+};
+declare global {
+  interface Window {
+    initBootstrap?: () => Promise<ScramjetController>;
+    $scramjetUtils?: RuntimeUtils;
+  }
+}
+
+const queryClient = new QueryClient();
+const SEARCH_ENGINES: SearchEngine[] = [
+  { label: 'Google', url: 'https://www.google.com/search?q=' },
+  { label: 'DuckDuckGo', url: 'https://duckduckgo.com/?q=' },
+  { label: 'Bing', url: 'https://www.bing.com/search?q=' },
+];
+const QUICK_LINKS = [
+  { name: 'Icon Stories', domain: 'icon-stories.fandom.com' },
+  { name: 'ChatGPT', domain: 'chatgpt.com' },
+  { name: 'YouTube', domain: 'youtube.com' },
+  { name: 'Google', domain: 'google.com' },
+];
+const FAVORITES = [
+  { name: 'Xbox Play', domain: 'xbox.com' },
+  { name: 'Discord', domain: 'discord.com' },
+  { name: 'Spotify', domain: 'spotify.com' },
+  { name: 'Proton Mail', domain: 'proton.me' },
+];
+const BOOKMARK_KEY = 'wpv_bookmarks_v2';
+const ENGINE_KEY = 'wpv_search_engine_v2';
+const ACCENT_KEY = 'wpv_accent_v2';
+
+function loadBookmarks(): BookmarkEntry[] {
+  try {
+    const raw = localStorage.getItem(BOOKMARK_KEY) || localStorage.getItem('wpv_bookmarks') || '[]';
+    const value: unknown = JSON.parse(raw);
+    if (!Array.isArray(value)) return [];
+    const normalize = (item: any, index: number, parent = 'root'): BookmarkEntry => ({
+      id: String(item?.id || `imported-${parent}-${index}`),
+      type: item?.type === 'folder' ? 'folder' : 'link',
+      title: String(item?.title || 'Untitled'),
+      url: typeof item?.url === 'string' ? item.url : '',
+      children: Array.isArray(item?.children) ? item.children.map((child: any, childIndex: number) => normalize(child, childIndex, String(index))) : [],
+    });
+    return value.map((item, index) => normalize(item, index));
+  } catch {
+    return [];
+  }
+}
+
+function domainOf(value: string) {
+  try {
+    return new URL(value).hostname.replace(/^www\./, '');
+  } catch {
+    return value;
+  }
+}
+
+function ProxyBrowser() {
+  const healthQuery = useHealthCheck({ query: { queryKey: getHealthCheckQueryKey(), refetchInterval: 5000 } });
+  const proxyQuery = useGetProxyStatus({
+    query: { queryKey: getGetProxyStatusQueryKey(), refetchInterval: 750 },
+  });
+  const [tabs, setTabs] = useState<TabRecord[]>([{ id: '1', title: 'New Tab', url: '', pendingUrl: '', home: true }]);
+  const [activeTabId, setActiveTabId] = useState('1');
+  const [address, setAddress] = useState('');
+  const [bookmarks, setBookmarks] = useState<BookmarkEntry[]>(loadBookmarks);
+  const [searchEngine, setSearchEngine] = useState(() => localStorage.getItem(ENGINE_KEY) || SEARCH_ENGINES[0].url);
+  const [accent, setAccent] = useState(() => localStorage.getItem(ACCENT_KEY) || '#00f58a');
+  const [drawer, setDrawer] = useState<'settings' | 'quick' | null>(null);
+  const [openFolder, setOpenFolder] = useState<string | null>(null);
+  const [controller, setController] = useState<ScramjetController | null>(null);
+  const [frameError, setFrameError] = useState('');
+  const [bootstrapError, setBootstrapError] = useState('');
+  const [bootstrapState, setBootstrapState] = useState<'pending' | 'ready' | 'error'>('pending');
+  const iframeRefs = useRef<Record<string, HTMLIFrameElement | null>>({});
+  const frames = useRef<Record<string, ProxyFrame>>({});
+  const nextTabId = useRef(2);
+  const initCalled = useRef(false);
+  const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
+
+  const apiRuntimeState: ProxyStatus['status'] = useMemo(() => {
+    if (healthQuery.isError || proxyQuery.isError) return 'error';
+    if (healthQuery.data?.status?.toLowerCase() === 'error') return 'error';
+    if (proxyQuery.data?.status === 'error') return 'error';
+    if (healthQuery.data && proxyQuery.data?.status === 'ready') return 'ready';
+    return 'starting';
+  }, [healthQuery.isError, proxyQuery.isError, healthQuery.data, proxyQuery.data]);
+  const runtimeState: ProxyStatus['status'] = apiRuntimeState === 'error'
+    ? 'error'
+    : apiRuntimeState !== 'ready' ? 'starting'
+      : bootstrapState === 'error' ? 'error'
+        : bootstrapState === 'ready' ? 'ready' : 'starting';
+
+  const runtimeMessage = proxyQuery.data?.message || (healthQuery.isError
+    ? 'The API health check failed. Check the server and refresh.'
+    : proxyQuery.isError ? 'The proxy status endpoint could not be reached.' : '');
+
+  useEffect(() => {
+    document.documentElement.style.setProperty('--accent-color', accent);
+    localStorage.setItem(ACCENT_KEY, accent);
+  }, [accent]);
+  useEffect(() => {
+    localStorage.setItem(ENGINE_KEY, searchEngine);
+  }, [searchEngine]);
+  useEffect(() => {
+    localStorage.setItem(BOOKMARK_KEY, JSON.stringify(bookmarks));
+  }, [bookmarks]);
+  useEffect(() => {
+    setAddress(activeTab?.url || '');
+  }, [activeTabId, activeTab?.url]);
+
+  useEffect(() => {
+    if (apiRuntimeState !== 'ready' || initCalled.current) return;
+    initCalled.current = true;
+    let cancelled = false;
+    const start = async () => {
+      try {
+        if (typeof window.initBootstrap !== 'function') throw new Error('Scramjet bootstrap endpoint did not load.');
+        const runtime = await window.initBootstrap();
+        if (!cancelled) {
+          setController(runtime);
+          setBootstrapState('ready');
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setBootstrapError(error instanceof Error ? error.message : String(error));
+          setBootstrapState('error');
+        }
+      }
+    };
+    void start();
+    return () => {
+      cancelled = true;
+      initCalled.current = false;
+    };
+  }, [apiRuntimeState]);
+
+  useEffect(() => {
+    if (!controller) return;
+    const utils = window.$scramjetUtils;
+    if (!utils) {
+      setFrameError('Scramjet utilities did not load from the server.');
+      return;
+    }
+    tabs.forEach((tab) => {
+      const element = iframeRefs.current[tab.id];
+      if (!element || frames.current[tab.id]) return;
+      try {
+        const watcher = new utils.UrlWatcherPlugin((url) => {
+          const title = domainOf(url) || 'Web page';
+          setTabs((previous) => previous.map((item) => item.id === tab.id ? { ...item, url, title } : item));
+        });
+        const escapedLinks = new utils.CatchEscapedLinksPlugin(
+          (url) => new URL(`/?goto=${encodeURIComponent(url.href)}`, window.location.origin),
+        );
+        const frame = controller.createFrame(element, {
+          plugins: [new utils.HttpCachePlugin(), watcher, escapedLinks],
+        });
+        frames.current[tab.id] = frame;
+        if (tab.pendingUrl) {
+          void frame.go(tab.pendingUrl);
+          setTabs((previous) => previous.map((item) => item.id === tab.id ? { ...item, pendingUrl: '' } : item));
+        }
+      } catch (error) {
+        setFrameError(error instanceof Error ? error.message : String(error));
+      }
+    });
+  }, [controller, tabs]);
+
+  const normalizeInput = useCallback((value: string) => {
+    const input = value.trim();
+    if (!input) return '';
+    if (/^https?:\/\//i.test(input)) return input;
+    if (/^[a-z\d](?:[a-z\d-]*[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]*[a-z\d])?)+(?:[/:?#].*)?$/i.test(input)) return `https://${input}`;
+    return `${searchEngine}${encodeURIComponent(input)}`;
+  }, [searchEngine]);
+
+  const navigateTab = useCallback((tabId: string, rawValue: string) => {
+    const url = normalizeInput(rawValue);
+    if (!url) return;
+    const title = domainOf(url) || 'Loading…';
+    setFrameError('');
+    setTabs((previous) => previous.map((tab) => tab.id === tabId
+      ? { ...tab, url, title, home: false, pendingUrl: frames.current[tabId] ? '' : url }
+      : tab));
+    if (tabId === activeTabId) setAddress(url);
+    const frame = frames.current[tabId];
+    if (frame) {
+      try {
+        const result = frame.go(url);
+        if (result instanceof Promise) void result.catch((error: unknown) => setFrameError(error instanceof Error ? error.message : String(error)));
+      } catch (error) {
+        setFrameError(error instanceof Error ? error.message : String(error));
+      }
+    }
+  }, [activeTabId, normalizeInput]);
+
+  const addTab = useCallback(() => {
+    const id = String(nextTabId.current++);
+    setTabs((previous) => [...previous, { id, title: 'New Tab', url: '', pendingUrl: '', home: true }]);
+    setActiveTabId(id);
+    setAddress('');
+  }, []);
+
+  const closeTab = useCallback((id: string) => {
+    if (tabs.length <= 1) return;
+    const index = tabs.findIndex((tab) => tab.id === id);
+    const remaining = tabs.filter((tab) => tab.id !== id);
+    delete frames.current[id];
+    delete iframeRefs.current[id];
+    setTabs(remaining);
+    if (activeTabId === id) setActiveTabId(remaining[Math.max(0, index - 1)].id);
+  }, [activeTabId, tabs]);
+
+  const showHome = useCallback(() => {
+    if (!activeTab) return;
+    frames.current[activeTab.id]?.go('about:blank');
+    setTabs((previous) => previous.map((tab) => tab.id === activeTab.id ? { ...tab, title: 'New Tab', url: '', pendingUrl: '', home: true } : tab));
+    setAddress('');
+  }, [activeTab]);
+
+  const addBookmark = useCallback((folderId?: string) => {
+    if (!activeTab?.url) return;
+    const newEntry: BookmarkEntry = { id: `${Date.now()}-${Math.random().toString(16).slice(2)}`, type: 'link', title: activeTab.title || domainOf(activeTab.url), url: activeTab.url };
+    setBookmarks((previous) => {
+      if (folderId) return previous.map((item) => item.id === folderId ? { ...item, children: [...(item.children || []), newEntry] } : item);
+      if (previous.some((item) => item.type === 'link' && item.url === activeTab.url)) return previous;
+      return [...previous, newEntry];
+    });
+  }, [activeTab]);
+
+  const createFolder = () => {
+    const title = window.prompt('Folder name:')?.trim();
+    if (title) setBookmarks((previous) => [...previous, { id: `${Date.now()}`, type: 'folder', title, children: [] }]);
+  };
+
+  const bookmarkAction = (entry: BookmarkEntry, parentId?: string) => {
+    const action = window.prompt(`Bookmark: ${entry.title}\nType "rename" or "remove":`);
+    if (action?.toLowerCase() === 'rename') {
+      const title = window.prompt('New bookmark name:', entry.title)?.trim();
+      if (!title) return;
+      setBookmarks((previous) => parentId
+        ? previous.map((folder) => folder.id === parentId ? { ...folder, children: (folder.children || []).map((child) => child.id === entry.id ? { ...child, title } : child) } : folder)
+        : previous.map((item) => item.id === entry.id ? { ...item, title } : item));
+    } else if (action?.toLowerCase() === 'remove' && window.confirm(`Remove ${entry.title}?`)) {
+      setBookmarks((previous) => parentId
+        ? previous.map((folder) => folder.id === parentId ? { ...folder, children: (folder.children || []).filter((child) => child.id !== entry.id) } : folder)
+        : previous.filter((item) => item.id !== entry.id));
+    }
+  };
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'l') {
+        event.preventDefault();
+        document.getElementById('address-input')?.focus();
+      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 't') {
+        event.preventDefault();
+        addTab();
+      } else if (event.key === 'Escape') setDrawer(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [addTab]);
+
+  useEffect(() => {
+    const initialUrl = new URL(window.location.href).searchParams.get('goto');
+    if (initialUrl) {
+      window.history.replaceState(null, '', window.location.pathname);
+      navigateTab('1', initialUrl);
+    }
+  }, [navigateTab]);
+
+  const runtimeLabel = runtimeState === 'ready'
+    ? 'Proxy Runtime Ready'
+    : runtimeState === 'error' ? 'Proxy Runtime Unavailable' : 'Starting Proxy Runtime…';
+  const detail = runtimeState === 'ready'
+    ? `Server bootstrap is ready. Site compatibility varies.${proxyQuery.data?.wispPath ? ` Wisp: ${proxyQuery.data.wispPath}` : ''}`
+    : runtimeState === 'error' ? (bootstrapError || runtimeMessage || 'The server could not initialize Scramjet. Check server logs and network access.')
+    : 'Waiting for the Scramjet server bootstrap.';
+
+  const renderSites = (sites: typeof QUICK_LINKS, tabId: string, key: string) => sites.map((site) => (
+    <button className="site-card" key={`${key}-${site.domain}`} type="button" data-testid={`button-shortcut-${site.domain}`}
+      onClick={() => navigateTab(tabId, `https://${site.domain}`)}>
+      <span className="site-icon">
+        <img src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(site.domain)}&sz=64`} alt="" onError={(event) => event.currentTarget.remove()} />
+      </span>
+      <span className="site-copy"><span className="site-name">{site.name}</span><span className="site-domain">{site.domain}</span></span>
+    </button>
+  ));
+
+  return (
+    <div className="browser-app" onClick={() => openFolder && setOpenFolder(null)} data-testid="browser-app">
+      <header className="browser-chrome">
+        <div className="tab-bar" aria-label="Browser tabs" data-testid="tab-bar">
+          {tabs.map((tab) => (
+            <button key={tab.id} className={`tab${tab.id === activeTabId ? ' active' : ''}`} type="button"
+              title={tab.title} onClick={(event) => { event.stopPropagation(); setActiveTabId(tab.id); }}
+              data-testid={`tab-${tab.id}`}>
+              <span className="tab-mark"><Globe2 size={13} /></span>
+              <span className="tab-title">{tab.title}</span>
+              {tabs.length > 1 && <span className="tab-close" role="button" aria-label={`Close ${tab.title}`} data-testid={`button-close-tab-${tab.id}`}
+                onClick={(event) => { event.stopPropagation(); closeTab(tab.id); }}><X size={12} /></span>}
+            </button>
+          ))}
+          <button className="chrome-icon add-tab" type="button" title="New tab" aria-label="New tab" data-testid="button-new-tab" onClick={addTab}><Plus size={16} /></button>
+        </div>
+        <div className="address-row">
+          <div className="nav-controls">
+            <button className="chrome-icon" type="button" title="Back" aria-label="Back" data-testid="button-back" disabled={!frames.current[activeTab?.id || '']}
+              onClick={() => activeTab && frames.current[activeTab.id]?.back()}><ArrowLeft size={15} /></button>
+            <button className="chrome-icon" type="button" title="Forward" aria-label="Forward" data-testid="button-forward" disabled={!frames.current[activeTab?.id || '']}
+              onClick={() => activeTab && frames.current[activeTab.id]?.forward()}><ArrowRight size={15} /></button>
+            <button className="chrome-icon" type="button" title="Reload" aria-label="Reload" data-testid="button-reload" disabled={!frames.current[activeTab?.id || '']}
+              onClick={() => activeTab && frames.current[activeTab.id]?.reload()}><RefreshCw size={14} /></button>
+          </div>
+          <form className="address-form" autoComplete="off" onSubmit={(event) => { event.preventDefault(); if (activeTab) navigateTab(activeTab.id, address); }}>
+            <span className={`address-status${activeTab?.url ? ' has-url' : ''}`} aria-hidden="true" />
+            <input id="address-input" type="text" placeholder="Search or enter URL..." spellCheck={false} aria-label="Search or enter URL"
+              data-testid="input-address" value={address} onChange={(event) => setAddress(event.target.value)} onFocus={(event) => event.currentTarget.select()} />
+            <button className="chrome-icon address-go" type="submit" title="Go" aria-label="Go" data-testid="button-address-go"><ArrowRight size={13} /></button>
+          </form>
+          <button className="chrome-icon" type="button" title="Quick access" aria-label="Quick access" data-testid="button-quick-access" onClick={() => setDrawer('quick')}><Tag size={15} /></button>
+          <button className="chrome-icon" type="button" title="Settings" aria-label="Settings" data-testid="button-settings" onClick={() => setDrawer('settings')}><Settings2 size={15} /></button>
+        </div>
+        <nav className="bookmarks-bar" aria-label="Bookmarks">
+          <div className="bookmark-items" data-testid="bookmark-list">
+            {bookmarks.map((entry) => entry.type === 'folder' ? (
+              <div className="bookmark-folder" key={entry.id} onClick={(event) => event.stopPropagation()}>
+                <button className="bookmark-item" type="button" data-testid={`button-bookmark-folder-${entry.id}`}
+                  onContextMenu={(event) => { event.preventDefault(); bookmarkAction(entry); }}
+                  onClick={() => setOpenFolder(openFolder === entry.id ? null : entry.id)}>
+                  <FolderPlus size={11} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 4 }} />{entry.title}<ChevronDown size={11} style={{ display: 'inline', verticalAlign: '-2px', marginLeft: 4 }} />
+                </button>
+                {openFolder === entry.id && <div className="folder-dropdown" data-testid={`menu-folder-${entry.id}`}>
+                  {(entry.children || []).length === 0 && <p className="folder-empty">Empty folder</p>}
+                  {(entry.children || []).map((child) => <button className="folder-item" type="button" key={child.id} data-testid={`button-bookmark-${child.id}`}
+                    onContextMenu={(event) => { event.preventDefault(); bookmarkAction(child, entry.id); }}
+                    onClick={() => { if (child.url) navigateTab(activeTab.id, child.url); setOpenFolder(null); }}>{child.title}</button>)}
+                  <button className="folder-item" type="button" data-testid={`button-folder-add-current-${entry.id}`} onClick={() => { addBookmark(entry.id); setOpenFolder(null); }}>＋ Add current page</button>
+                </div>}
+              </div>
+            ) : (
+              <button className="bookmark-item" key={entry.id} type="button" title={entry.url || entry.title} data-testid={`button-bookmark-${entry.id}`}
+                onContextMenu={(event) => { event.preventDefault(); bookmarkAction(entry); }}
+                onClick={() => entry.url && navigateTab(activeTab.id, entry.url)}>{entry.title}</button>
+            ))}
+          </div>
+          <div className="bookmark-actions">
+            <button className="chrome-icon small" type="button" title="Bookmark current page" aria-label="Bookmark current page" data-testid="button-save-bookmark" onClick={() => addBookmark()}><BookmarkPlus size={13} /></button>
+            <button className="chrome-icon small" type="button" title="New bookmark folder" aria-label="New bookmark folder" data-testid="button-new-folder" onClick={createFolder}><FolderPlus size={13} /></button>
+          </div>
+        </nav>
+      </header>
+
+      <main className="view-container" aria-live="polite" data-testid="browser-content">
+        {tabs.map((tab) => (
+          <section className={`tab-view${tab.id === activeTabId ? ' active' : ''}`} key={tab.id} data-testid={`panel-tab-${tab.id}`}>
+            <div className="new-tab-page" hidden={!tab.home}>
+              <div className="new-tab-inner">
+                <div className="brand-mark" aria-hidden="true"><Globe2 /></div>
+                <div className="title-block">
+                  <h1>TPG&apos;s Proxy Server!</h1>
+                  <div className={`proxy-status${runtimeState === 'ready' ? ' is-ready' : runtimeState === 'error' ? ' is-error' : ''}`} data-testid="status-proxy-runtime">
+                    <span className="status-dot" /><span className="status-label">{runtimeLabel}</span>
+                  </div>
+                  <p className="status-sub">Scramjet browser · runtime status shown honestly</p>
+                </div>
+                <form className="home-search-form" autoComplete="off" onSubmit={(event) => { event.preventDefault(); const input = event.currentTarget.elements.namedItem('home-search') as HTMLInputElement; navigateTab(tab.id, input.value); }}>
+                  <Search aria-hidden="true" />
+                  <input className="home-search-input" name="home-search" placeholder={`Search ${SEARCH_ENGINES.find((engine) => engine.url === searchEngine)?.label || 'Google'} or enter URL...`} spellCheck={false} aria-label="Search or enter URL" data-testid={`input-home-search-${tab.id}`} />
+                  <button className="go-btn" type="submit" data-testid={`button-home-go-${tab.id}`}>Go</button>
+                </form>
+                <section className="quick-section">
+                  <h2 className="section-label">Quick Links</h2>
+                  <div className="links-grid">{renderSites(QUICK_LINKS, tab.id, 'quick')}</div>
+                </section>
+                <section className="quick-section">
+                  <h2 className="section-label">TPG&apos;s Favs</h2>
+                  <div className="links-grid">{renderSites(FAVORITES, tab.id, 'favorite')}</div>
+                </section>
+                <p className="home-footer">Created by ThatPumplinGuy <span>·</span> Made with Replit</p>
+                <p className="usage-note">A proxy changes how requests are routed; it does not make browsing anonymous. Avoid entering sensitive credentials.</p>
+              </div>
+            </div>
+            <iframe ref={(element) => { iframeRefs.current[tab.id] = element; }} className={`proxy-frame${tab.home ? '' : ' visible'}`} title="Proxied website" referrerPolicy="no-referrer" data-testid={`frame-proxy-${tab.id}`} />
+          </section>
+        ))}
+      </main>
+
+      {(runtimeState !== 'ready' || frameError) && (
+        <div className="runtime-banner" data-state={runtimeState === 'error' || frameError ? 'error' : 'starting'} role="status" data-testid="status-runtime-banner">
+          {runtimeState === 'starting' && !frameError ? <LoaderCircle className="loading-pulse" size={13} /> : <Circle size={9} />}
+          <strong>{runtimeState === 'error' || frameError ? 'Proxy unavailable' : 'Proxy starting'}</strong>
+          <span>{frameError || runtimeMessage || (runtimeState === 'starting' ? 'Waiting for server bootstrap.' : 'Check the proxy server status.')}</span>
+        </div>
+      )}
+
+      {drawer && <aside className="drawer" aria-label={drawer === 'settings' ? 'Settings' : 'Quick access'} data-testid={`panel-${drawer}`}>
+        <button className="drawer-overlay" type="button" aria-label="Close panel" data-testid="button-close-drawer-overlay" onClick={() => setDrawer(null)} />
+        <div className="drawer-content">
+          <div className="drawer-header"><h2>{drawer === 'settings' ? 'Settings' : 'Quick Access'}</h2><button className="chrome-icon" type="button" aria-label="Close panel" data-testid="button-close-drawer" onClick={() => setDrawer(null)}><X size={17} /></button></div>
+          {drawer === 'settings' ? <>
+            <section className="settings-section">
+              <h3>Search Engine</h3>
+              <div className="engine-list">{SEARCH_ENGINES.map((engine) => <button key={engine.url} className={`engine-option${searchEngine === engine.url ? ' active' : ''}`} type="button" data-testid={`button-search-engine-${engine.label.toLowerCase()}`} onClick={() => setSearchEngine(engine.url)}>{engine.label}</button>)}</div>
+            </section>
+            <section className="settings-section">
+              <h3>Accent Color</h3>
+              <label className="color-setting"><span>Interface accent</span><input type="color" value={accent} aria-label="Interface accent color" data-testid="input-accent-color" onChange={(event) => setAccent(event.target.value)} /></label>
+            </section>
+            <section className="settings-section">
+              <h3>Bookmarks</h3>
+              <div className="settings-row"><span>Saved items</span><strong data-testid="text-bookmark-count">{bookmarks.length}</strong></div>
+              <button className="danger-btn" type="button" data-testid="button-clear-bookmarks" onClick={() => { if (window.confirm('Clear all saved bookmarks?')) setBookmarks([]); }}>Clear all bookmarks</button>
+            </section>
+            <section className="settings-section">
+              <h3>Proxy Runtime</h3>
+              <p className="runtime-detail" data-testid="text-runtime-detail">{detail}{proxyQuery.data?.transport ? ` Transport: ${proxyQuery.data.transport}.` : ''}</p>
+            </section>
+            <section className="settings-section">
+              <h3>About</h3>
+              <div className="about-card"><strong>TPG&apos;s Proxy Server!</strong><span>Created by ThatPumplinGuy</span><span>Powered by Scramjet</span></div>
+            </section>
+          </> : <>
+            <p className="panel-copy">Open a destination in the active proxy tab.</p>
+            <button className="panel-link" type="button" data-testid="button-quick-spotify" onClick={() => { navigateTab(activeTab.id, 'https://open.spotify.com'); setDrawer(null); }}>Open Spotify <ArrowUpRight size={13} /></button>
+            <button className="panel-link" type="button" data-testid="button-quick-discord" onClick={() => { navigateTab(activeTab.id, 'https://discord.com'); setDrawer(null); }}>Open Discord <ArrowUpRight size={13} /></button>
+            <div className="extension-note">These are shortcuts, not browser extensions. Site login, media, and embedding policies may still apply.</div>
+          </>}
+        </div>
+      </aside>}
+    </div>
+  );
+}
+
+function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider>
+        <ErrorBoundary resetKey="/">
+          <ProxyBrowser />
+        </ErrorBoundary>
+        <Toaster />
+      </TooltipProvider>
+    </QueryClientProvider>
+  );
+}
+
+export default App;

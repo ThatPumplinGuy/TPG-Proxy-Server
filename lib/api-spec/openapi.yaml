@@ -24,6 +24,19 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /proxy/status:
+    get:
+      operationId: getProxyStatus
+      tags: [proxy]
+      summary: Get Scramjet proxy runtime status
+      description: Reports whether the server-side proxy runtime is starting, ready, or unavailable.
+      responses:
+        "200":
+          description: Proxy runtime status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProxyStatus"
 components:
   schemas:
     HealthStatus:
@@ -33,4 +46,22 @@ components:
           type: string
       required:
         - status
+    ProxyStatus:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [starting, ready, error]
+        message:
+          type: string
+        transport:
+          type: string
+          enum: [libcurl]
+        wispPath:
+          type: string
+      required:
+        - status
+        - message
+        - transport
+        - wispPath
 
