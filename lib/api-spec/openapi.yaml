@@ -10,6 +10,8 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: social
+    description: Friends and direct messages
 paths:
   /healthz:
     get:
@@ -37,6 +39,313 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProxyStatus"
+  /social/me:
+    get:
+      operationId: getMySocialProfile
+      tags: [social]
+      summary: Get the current user's social profile
+      responses:
+        "200":
+          description: Current profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MySocialProfile"
+        "401":
+          description: Sign in required
+  /social/me/avatar:
+    put:
+      operationId: uploadMyAvatar
+      tags: [social]
+      summary: Upload a portable profile photo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AvatarInput"
+      responses:
+        "200":
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MySocialProfile"
+        "400":
+          description: Invalid or oversized image
+        "401":
+          description: Sign in required
+    delete:
+      operationId: deleteMyAvatar
+      tags: [social]
+      summary: Remove the current profile photo
+      responses:
+        "200":
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MySocialProfile"
+        "401":
+          description: Sign in required
+  /social/users:
+    get:
+      operationId: searchSocialUsers
+      tags: [social]
+      summary: Search people by username or display name
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 40
+      responses:
+        "200":
+          description: Matching people
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PublicSocialProfile"
+        "401":
+          description: Sign in required
+  /social/friends:
+    get:
+      operationId: listFriends
+      tags: [social]
+      summary: List accepted friends
+      responses:
+        "200":
+          description: Friends
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PublicSocialProfile"
+        "401":
+          description: Sign in required
+  /social/friends/{userId}:
+    delete:
+      operationId: removeFriend
+      tags: [social]
+      summary: Remove a friend
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Friend removed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionResult"
+        "401":
+          description: Sign in required
+        "404":
+          description: Friend not found
+  /social/friend-requests:
+    get:
+      operationId: listFriendRequests
+      tags: [social]
+      summary: List pending friend requests
+      parameters:
+        - name: direction
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [incoming, outgoing]
+      responses:
+        "200":
+          description: Pending requests
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/FriendRequest"
+        "401":
+          description: Sign in required
+    post:
+      operationId: sendFriendRequest
+      tags: [social]
+      summary: Send a friend request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FriendRequestInput"
+      responses:
+        "201":
+          description: Request sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FriendRequest"
+        "400":
+          description: Invalid request or existing relationship
+        "401":
+          description: Sign in required
+        "404":
+          description: User not found
+  /social/friend-requests/{requestId}:
+    patch:
+      operationId: respondToFriendRequest
+      tags: [social]
+      summary: Accept or decline an incoming friend request
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FriendRequestDecision"
+      responses:
+        "200":
+          description: Updated request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FriendRequest"
+        "400":
+          description: Invalid request state
+        "401":
+          description: Sign in required
+        "404":
+          description: Request not found
+  /social/conversations:
+    get:
+      operationId: listConversations
+      tags: [social]
+      summary: List direct-message conversations
+      responses:
+        "200":
+          description: Conversations
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Conversation"
+        "401":
+          description: Sign in required
+  /social/conversations/{conversationId}/messages:
+    get:
+      operationId: getConversationMessages
+      tags: [social]
+      summary: Get conversation messages
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: after
+          in: query
+          required: false
+          description: Return only messages newer than this timestamp
+          schema:
+            type: string
+            format: date-time
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: Messages in chronological order
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DirectMessage"
+        "401":
+          description: Sign in required
+        "404":
+          description: Conversation not found
+    post:
+      operationId: sendMessage
+      tags: [social]
+      summary: Send a direct message to a friend
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MessageInput"
+      responses:
+        "201":
+          description: Message sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DirectMessage"
+        "400":
+          description: Invalid message
+        "401":
+          description: Sign in required
+        "404":
+          description: Conversation not found
+  /social/users/{userId}/avatar:
+    get:
+      operationId: getSocialUserAvatar
+      tags: [social]
+      summary: Get a signed-in user's profile photo
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Profile photo
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        "401":
+          description: Sign in required
+        "404":
+          description: Photo not found
 components:
   schemas:
     HealthStatus:
@@ -64,4 +373,144 @@ components:
         - message
         - transport
         - wispPath
+    MySocialProfile:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        username:
+          type: string
+        displayName:
+          type: string
+        avatarUrl:
+          type: [string, "null"]
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, email, username, displayName, avatarUrl, createdAt]
+    PublicSocialProfile:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        displayName:
+          type: string
+        avatarUrl:
+          type: [string, "null"]
+      required: [id, username, displayName, avatarUrl]
+    AvatarInput:
+      type: object
+      properties:
+        contentType:
+          type: string
+          enum: [image/png, image/jpeg, image/webp]
+        imageData:
+          type: string
+          minLength: 1
+          maxLength: 700000
+      required: [contentType, imageData]
+    FriendRequestInput:
+      type: object
+      properties:
+        userId:
+          type: string
+          format: uuid
+      required: [userId]
+    FriendRequestDecision:
+      type: object
+      properties:
+        action:
+          type: string
+          enum: [accept, decline]
+      required: [action]
+    FriendRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        direction:
+          type: string
+          enum: [incoming, outgoing]
+        status:
+          type: string
+          enum: [pending, accepted, declined]
+        createdAt:
+          type: string
+          format: date-time
+        user:
+          $ref: "#/components/schemas/PublicSocialProfile"
+      required: [id, direction, status, createdAt, user]
+    Conversation:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        friend:
+          $ref: "#/components/schemas/PublicSocialProfile"
+        latestMessage:
+          oneOf:
+            - $ref: "#/components/schemas/MessagePreview"
+            - type: "null"
+        unreadCount:
+          type: integer
+          minimum: 0
+        updatedAt:
+          type: string
+          format: date-time
+      required: [id, friend, latestMessage, unreadCount, updatedAt]
+    MessagePreview:
+      type: object
+      properties:
+        content:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        senderId:
+          type: string
+          format: uuid
+      required: [content, createdAt, senderId]
+    DirectMessage:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        sender:
+          $ref: "#/components/schemas/PublicSocialProfile"
+        content:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        readAt:
+          type: [string, "null"]
+          format: date-time
+      required: [id, conversationId, sender, content, createdAt, readAt]
+    MessageInput:
+      type: object
+      properties:
+        content:
+          type: string
+          minLength: 1
+          maxLength: 3000
+      required: [content]
+    ActionResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+      required: [success]
 

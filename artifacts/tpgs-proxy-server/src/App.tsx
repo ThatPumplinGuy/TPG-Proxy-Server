@@ -14,14 +14,18 @@ import {
   Search,
   Settings2,
   Tag,
+  UserRound,
   X,
 } from 'lucide-react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useGetProxyStatus, getGetProxyStatusQueryKey, useHealthCheck, getHealthCheckQueryKey } from '@workspace/api-client-react';
+import { useGetProxyStatus, getGetProxyStatusQueryKey, useHealthCheck, getHealthCheckQueryKey, getGetMySocialProfileQueryKey, useGetMySocialProfile } from '@workspace/api-client-react';
 import type { ProxyStatus } from '@workspace/api-client-react';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { SocialPanel } from '@/components/social-panel';
+import { AccountPage } from '@/components/account-page';
+import { authClient } from '@/lib/auth-client';
 
 type BookmarkEntry = {
   id: string;
@@ -157,6 +161,9 @@ function ProxyBrowser() {
       refetchInterval: (query) => query.state.data?.status === 'ready' || query.state.data?.status === 'error' ? false : 750,
     },
   });
+  const session = authClient.useSession();
+  const signedIn = Boolean(session.data?.user);
+  const socialProfile = useGetMySocialProfile({ query: { queryKey: getGetMySocialProfileQueryKey(), enabled: signedIn, retry: false } });
   const [tabs, setTabs] = useState<TabRecord[]>([{ id: '1', title: 'New Tab', url: '', pendingUrl: '', home: true }]);
   const [activeTabId, setActiveTabId] = useState('1');
   const [address, setAddress] = useState('');
@@ -169,6 +176,7 @@ function ProxyBrowser() {
   const [frameError, setFrameError] = useState('');
   const [bootstrapError, setBootstrapError] = useState('');
   const [bootstrapState, setBootstrapState] = useState<'pending' | 'ready' | 'error'>('pending');
+  const [socialOpen, setSocialOpen] = useState(false);
   const iframeRefs = useRef<Record<string, HTMLIFrameElement | null>>({});
   const frames = useRef<Record<string, ProxyFrame>>({});
   const nextTabId = useRef(2);
@@ -411,6 +419,9 @@ function ProxyBrowser() {
           </form>
           <button className="chrome-icon" type="button" title="Quick access" aria-label="Quick access" data-testid="button-quick-access" onClick={() => setDrawer('quick')}><Tag size={15} /></button>
           <button className="chrome-icon" type="button" title="Settings" aria-label="Settings" data-testid="button-settings" onClick={() => setDrawer('settings')}><Settings2 size={15} /></button>
+          <button className="profile-trigger" type="button" title={signedIn ? 'Account and social' : 'Sign in or open social'} aria-label="Open account and social panel" data-testid="button-social-profile" onClick={() => setSocialOpen(true)}>
+            {signedIn && socialProfile.data?.avatarUrl ? <img src={socialProfile.data.avatarUrl} alt="" /> : signedIn ? <span className="profile-fallback">{(socialProfile.data?.displayName || session.data?.user?.name || session.data?.user?.email || '?').trim().split(/\s+/).slice(0, 2).map((part: string) => part[0]?.toUpperCase()).join('')}</span> : <UserRound size={15} />}
+          </button>
         </div>
         <nav className="bookmarks-bar" aria-label="Bookmarks">
           <div className="bookmark-items" data-testid="bookmark-list">
@@ -519,8 +530,26 @@ function ProxyBrowser() {
           </>}
         </div>
       </aside>}
+      {socialOpen && <SocialPanel signedIn={signedIn} onClose={() => setSocialOpen(false)} onNavigate={(path) => { setSocialOpen(false); window.history.pushState(null, '', path); window.dispatchEvent(new PopStateEvent('popstate')); }} />}
     </div>
   );
+}
+
+function RoutedApp() {
+  const [path, setPath] = useState(window.location.pathname);
+  useEffect(() => {
+    const syncPath = () => setPath(window.location.pathname);
+    window.addEventListener('popstate', syncPath);
+    return () => window.removeEventListener('popstate', syncPath);
+  }, []);
+  const navigate = (nextPath: string) => {
+    window.history.pushState(null, '', nextPath);
+    setPath(nextPath);
+  };
+  if (path === '/sign-in' || path === '/sign-up') {
+    return <AccountPage mode={path === '/sign-in' ? 'sign-in' : 'sign-up'} onNavigate={navigate} />;
+  }
+  return <ProxyBrowser />;
 }
 
 function App() {
@@ -528,7 +557,7 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <ErrorBoundary resetKey="/">
-          <ProxyBrowser />
+          <RoutedApp />
         </ErrorBoundary>
         <Toaster />
       </TooltipProvider>

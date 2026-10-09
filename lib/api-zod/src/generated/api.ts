@@ -29,3 +29,263 @@ export const GetProxyStatusResponse = zod.object({
 })
 
 
+/**
+ * @summary Get the current user's social profile
+ */
+export const GetMySocialProfileResponse = zod.object({
+  "id": zod.string().uuid(),
+  "email": zod.string().email(),
+  "username": zod.string(),
+  "displayName": zod.string(),
+  "avatarUrl": zod.string().nullable(),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Upload a portable profile photo
+ */
+export const uploadMyAvatarBodyImageDataMax = 700000;
+
+
+
+export const UploadMyAvatarBody = zod.object({
+  "contentType": zod.enum(['image/png', 'image/jpeg', 'image/webp']),
+  "imageData": zod.string().min(1).max(uploadMyAvatarBodyImageDataMax)
+})
+
+export const UploadMyAvatarResponse = zod.object({
+  "id": zod.string().uuid(),
+  "email": zod.string().email(),
+  "username": zod.string(),
+  "displayName": zod.string(),
+  "avatarUrl": zod.string().nullable(),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Remove the current profile photo
+ */
+export const DeleteMyAvatarResponse = zod.object({
+  "id": zod.string().uuid(),
+  "email": zod.string().email(),
+  "username": zod.string(),
+  "displayName": zod.string(),
+  "avatarUrl": zod.string().nullable(),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Search people by username or display name
+ */
+export const searchSocialUsersQueryQMin = 2;
+export const searchSocialUsersQueryQMax = 40;
+
+
+
+export const SearchSocialUsersQueryParams = zod.object({
+  "q": zod.coerce.string().min(searchSocialUsersQueryQMin).max(searchSocialUsersQueryQMax)
+})
+
+export const SearchSocialUsersResponseItem = zod.object({
+  "id": zod.string().uuid(),
+  "username": zod.string(),
+  "displayName": zod.string(),
+  "avatarUrl": zod.string().nullable()
+})
+export const SearchSocialUsersResponse = zod.array(SearchSocialUsersResponseItem)
+
+
+/**
+ * @summary List accepted friends
+ */
+export const ListFriendsResponseItem = zod.object({
+  "id": zod.string().uuid(),
+  "username": zod.string(),
+  "displayName": zod.string(),
+  "avatarUrl": zod.string().nullable()
+})
+export const ListFriendsResponse = zod.array(ListFriendsResponseItem)
+
+
+/**
+ * @summary Remove a friend
+ */
+export const RemoveFriendParams = zod.object({
+  "userId": zod.coerce.string().uuid()
+})
+
+export const RemoveFriendResponse = zod.object({
+  "success": zod.boolean()
+})
+
+
+/**
+ * @summary List pending friend requests
+ */
+export const ListFriendRequestsQueryParams = zod.object({
+  "direction": zod.enum(['incoming', 'outgoing'])
+})
+
+export const ListFriendRequestsResponseItem = zod.object({
+  "id": zod.string().uuid(),
+  "direction": zod.enum(['incoming', 'outgoing']),
+  "status": zod.enum(['pending', 'accepted', 'declined']),
+  "createdAt": zod.coerce.date(),
+  "user": zod.object({
+  "id": zod.string().uuid(),
+  "username": zod.string(),
+  "displayName": zod.string(),
+  "avatarUrl": zod.string().nullable()
+})
+})
+export const ListFriendRequestsResponse = zod.array(ListFriendRequestsResponseItem)
+
+
+/**
+ * @summary Send a friend request
+ */
+export const SendFriendRequestBody = zod.object({
+  "userId": zod.string().uuid()
+})
+
+export const SendFriendRequestResponse = zod.object({
+  "id": zod.string().uuid(),
+  "direction": zod.enum(['incoming', 'outgoing']),
+  "status": zod.enum(['pending', 'accepted', 'declined']),
+  "createdAt": zod.coerce.date(),
+  "user": zod.object({
+  "id": zod.string().uuid(),
+  "username": zod.string(),
+  "displayName": zod.string(),
+  "avatarUrl": zod.string().nullable()
+})
+})
+
+
+/**
+ * @summary Accept or decline an incoming friend request
+ */
+export const RespondToFriendRequestParams = zod.object({
+  "requestId": zod.coerce.string().uuid()
+})
+
+export const RespondToFriendRequestBody = zod.object({
+  "action": zod.enum(['accept', 'decline'])
+})
+
+export const RespondToFriendRequestResponse = zod.object({
+  "id": zod.string().uuid(),
+  "direction": zod.enum(['incoming', 'outgoing']),
+  "status": zod.enum(['pending', 'accepted', 'declined']),
+  "createdAt": zod.coerce.date(),
+  "user": zod.object({
+  "id": zod.string().uuid(),
+  "username": zod.string(),
+  "displayName": zod.string(),
+  "avatarUrl": zod.string().nullable()
+})
+})
+
+
+/**
+ * @summary List direct-message conversations
+ */
+export const listConversationsResponseUnreadCountMin = 0;
+
+
+
+export const ListConversationsResponseItem = zod.object({
+  "id": zod.string().uuid(),
+  "friend": zod.object({
+  "id": zod.string().uuid(),
+  "username": zod.string(),
+  "displayName": zod.string(),
+  "avatarUrl": zod.string().nullable()
+}),
+  "latestMessage": zod.union([zod.object({
+  "content": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "senderId": zod.string().uuid()
+}),zod.null()]),
+  "unreadCount": zod.number().int().min(listConversationsResponseUnreadCountMin),
+  "updatedAt": zod.coerce.date()
+})
+export const ListConversationsResponse = zod.array(ListConversationsResponseItem)
+
+
+/**
+ * @summary Get conversation messages
+ */
+export const GetConversationMessagesParams = zod.object({
+  "conversationId": zod.coerce.string().uuid()
+})
+
+export const getConversationMessagesQueryLimitDefault = 50;
+export const getConversationMessagesQueryLimitMax = 100;
+
+
+
+export const GetConversationMessagesQueryParams = zod.object({
+  "after": zod.date().optional().describe('Return only messages newer than this timestamp'),
+  "limit": zod.coerce.number().int().min(1).max(getConversationMessagesQueryLimitMax).default(getConversationMessagesQueryLimitDefault)
+})
+
+export const GetConversationMessagesResponseItem = zod.object({
+  "id": zod.string().uuid(),
+  "conversationId": zod.string().uuid(),
+  "sender": zod.object({
+  "id": zod.string().uuid(),
+  "username": zod.string(),
+  "displayName": zod.string(),
+  "avatarUrl": zod.string().nullable()
+}),
+  "content": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "readAt": zod.coerce.date().nullable()
+})
+export const GetConversationMessagesResponse = zod.array(GetConversationMessagesResponseItem)
+
+
+/**
+ * @summary Send a direct message to a friend
+ */
+export const SendMessageParams = zod.object({
+  "conversationId": zod.coerce.string().uuid()
+})
+
+export const sendMessageBodyContentMax = 3000;
+
+
+
+export const SendMessageBody = zod.object({
+  "content": zod.string().min(1).max(sendMessageBodyContentMax)
+})
+
+export const SendMessageResponse = zod.object({
+  "id": zod.string().uuid(),
+  "conversationId": zod.string().uuid(),
+  "sender": zod.object({
+  "id": zod.string().uuid(),
+  "username": zod.string(),
+  "displayName": zod.string(),
+  "avatarUrl": zod.string().nullable()
+}),
+  "content": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "readAt": zod.coerce.date().nullable()
+})
+
+
+/**
+ * @summary Get a signed-in user's profile photo
+ */
+export const GetSocialUserAvatarParams = zod.object({
+  "userId": zod.coerce.string().uuid()
+})
+
+export const GetSocialUserAvatarResponse = zod.unknown()
+
+

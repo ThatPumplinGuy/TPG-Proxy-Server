@@ -32,3 +32,149 @@ export interface ProxyStatus {
   wispPath: string;
 }
 
+export interface MySocialProfile {
+  id: string;
+  email: string;
+  username: string;
+  displayName: string;
+  /** @nullable */
+  avatarUrl: string | null;
+  createdAt: string;
+}
+
+export interface PublicSocialProfile {
+  id: string;
+  username: string;
+  displayName: string;
+  /** @nullable */
+  avatarUrl: string | null;
+}
+
+export type AvatarInputContentType = typeof AvatarInputContentType[keyof typeof AvatarInputContentType];
+
+
+export const AvatarInputContentType = {
+  'image/png': 'image/png',
+  'image/jpeg': 'image/jpeg',
+  'image/webp': 'image/webp',
+} as const;
+
+export interface AvatarInput {
+  contentType: AvatarInputContentType;
+  /**
+     * @minLength 1
+     * @maxLength 700000
+     */
+  imageData: string;
+}
+
+export interface FriendRequestInput {
+  userId: string;
+}
+
+export type FriendRequestDecisionAction = typeof FriendRequestDecisionAction[keyof typeof FriendRequestDecisionAction];
+
+
+export const FriendRequestDecisionAction = {
+  accept: 'accept',
+  decline: 'decline',
+} as const;
+
+export interface FriendRequestDecision {
+  action: FriendRequestDecisionAction;
+}
+
+export type FriendRequestDirection = typeof FriendRequestDirection[keyof typeof FriendRequestDirection];
+
+
+export const FriendRequestDirection = {
+  incoming: 'incoming',
+  outgoing: 'outgoing',
+} as const;
+
+export type FriendRequestStatus = typeof FriendRequestStatus[keyof typeof FriendRequestStatus];
+
+
+export const FriendRequestStatus = {
+  pending: 'pending',
+  accepted: 'accepted',
+  declined: 'declined',
+} as const;
+
+export interface FriendRequest {
+  id: string;
+  direction: FriendRequestDirection;
+  status: FriendRequestStatus;
+  createdAt: string;
+  user: PublicSocialProfile;
+}
+
+export interface MessagePreview {
+  content: string;
+  createdAt: string;
+  senderId: string;
+}
+
+export interface Conversation {
+  id: string;
+  friend: PublicSocialProfile;
+  latestMessage: MessagePreview | null;
+  /** @minimum 0 */
+  unreadCount: number;
+  updatedAt: string;
+}
+
+export interface DirectMessage {
+  id: string;
+  conversationId: string;
+  sender: PublicSocialProfile;
+  content: string;
+  createdAt: string;
+  /** @nullable */
+  readAt: string | null;
+}
+
+export interface MessageInput {
+  /**
+     * @minLength 1
+     * @maxLength 3000
+     */
+  content: string;
+}
+
+export interface ActionResult {
+  success: boolean;
+}
+
+export type SearchSocialUsersParams = {
+/**
+ * @minLength 2
+ * @maxLength 40
+ */
+q: string;
+};
+
+export type ListFriendRequestsParams = {
+direction: ListFriendRequestsDirection;
+};
+
+export type ListFriendRequestsDirection = typeof ListFriendRequestsDirection[keyof typeof ListFriendRequestsDirection];
+
+
+export const ListFriendRequestsDirection = {
+  incoming: 'incoming',
+  outgoing: 'outgoing',
+} as const;
+
+export type GetConversationMessagesParams = {
+/**
+ * Return only messages newer than this timestamp
+ */
+after?: string;
+/**
+ * @minimum 1
+ * @maximum 100
+ */
+limit?: number;
+};
+
