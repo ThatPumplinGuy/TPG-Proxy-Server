@@ -1,0 +1,1 @@
+- [Scramjet startup lifecycle](scramjet-startup-lifecycle.md) — Load bootstrap only after API readiness and share one initialization promise per page.

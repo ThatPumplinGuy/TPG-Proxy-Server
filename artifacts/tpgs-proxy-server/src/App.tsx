@@ -50,6 +50,7 @@ declare global {
   interface Window {
     initBootstrap?: () => Promise<ScramjetController>;
     $scramjetUtils?: RuntimeUtils;
+    scramjetBootstrapPromise?: Promise<ScramjetController>;
   }
 }
 
@@ -101,10 +102,60 @@ function domainOf(value: string) {
   }
 }
 
+function loadBootstrapScript(): Promise<void> {
+  if (typeof window.initBootstrap === 'function') return Promise.resolve();
+
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = '/bootstrap-init.js';
+    script.async = true;
+
+    const cleanup = () => {
+      script.removeEventListener('load', onLoad);
+      script.removeEventListener('error', onError);
+    };
+    const onLoad = () => {
+      cleanup();
+      if (typeof window.initBootstrap === 'function') resolve();
+      else reject(new Error('Scramjet bootstrap endpoint loaded without an initializer.'));
+    };
+    const onError = () => {
+      cleanup();
+      script.remove();
+      reject(new Error('Scramjet bootstrap endpoint could not be loaded.'));
+    };
+
+    script.addEventListener('load', onLoad);
+    script.addEventListener('error', onError);
+    document.head.append(script);
+  });
+}
+
+function initializeProxyRuntime(): Promise<ScramjetController> {
+  if (!window.scramjetBootstrapPromise) {
+    window.scramjetBootstrapPromise = loadBootstrapScript()
+      .then(() => {
+        if (typeof window.initBootstrap !== 'function') {
+          throw new Error('Scramjet bootstrap endpoint did not load.');
+        }
+        return window.initBootstrap();
+      })
+      .catch((error: unknown) => {
+        window.scramjetBootstrapPromise = undefined;
+        throw error;
+      });
+  }
+
+  return window.scramjetBootstrapPromise;
+}
+
 function ProxyBrowser() {
   const healthQuery = useHealthCheck({ query: { queryKey: getHealthCheckQueryKey(), refetchInterval: 5000 } });
   const proxyQuery = useGetProxyStatus({
-    query: { queryKey: getGetProxyStatusQueryKey(), refetchInterval: 750 },
+    query: {
+      queryKey: getGetProxyStatusQueryKey(),
+      refetchInterval: (query) => query.state.data?.status === 'ready' || query.state.data?.status === 'error' ? false : 750,
+    },
   });
   const [tabs, setTabs] = useState<TabRecord[]>([{ id: '1', title: 'New Tab', url: '', pendingUrl: '', home: true }]);
   const [activeTabId, setActiveTabId] = useState('1');
@@ -121,7 +172,6 @@ function ProxyBrowser() {
   const iframeRefs = useRef<Record<string, HTMLIFrameElement | null>>({});
   const frames = useRef<Record<string, ProxyFrame>>({});
   const nextTabId = useRef(2);
-  const initCalled = useRef(false);
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
 
   const apiRuntimeState: ProxyStatus['status'] = useMemo(() => {
@@ -156,30 +206,23 @@ function ProxyBrowser() {
   }, [activeTabId, activeTab?.url]);
 
   useEffect(() => {
-    if (apiRuntimeState !== 'ready' || initCalled.current) return;
-    initCalled.current = true;
+    if (apiRuntimeState !== 'ready' || controller || bootstrapState !== 'pending') return;
     let cancelled = false;
-    const start = async () => {
-      try {
-        if (typeof window.initBootstrap !== 'function') throw new Error('Scramjet bootstrap endpoint did not load.');
-        const runtime = await window.initBootstrap();
-        if (!cancelled) {
-          setController(runtime);
-          setBootstrapState('ready');
-        }
-      } catch (error) {
-        if (!cancelled) {
-          setBootstrapError(error instanceof Error ? error.message : String(error));
-          setBootstrapState('error');
-        }
+    void initializeProxyRuntime().then((runtime) => {
+      if (!cancelled) {
+        setController(runtime);
+        setBootstrapState('ready');
       }
-    };
-    void start();
+    }).catch((error: unknown) => {
+      if (!cancelled) {
+        setBootstrapError(error instanceof Error ? error.message : String(error));
+        setBootstrapState('error');
+      }
+    });
     return () => {
       cancelled = true;
-      initCalled.current = false;
     };
-  }, [apiRuntimeState]);
+  }, [apiRuntimeState, controller, bootstrapState]);
 
   useEffect(() => {
     if (!controller) return;
