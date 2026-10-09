@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
-  ArrowLeft, Check, ImagePlus, LogOut, MessageCircle, Search, Send, ShieldCheck, Trash2, UserPlus, Users, X,
+  ArrowLeft, Check, ImagePlus, LogOut, MessageCircle, Search, Send, ShieldCheck, Trash2, UserPlus, UserRound, Users, X,
 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -22,12 +22,8 @@ type Props = {
 };
 type Section = 'people' | 'requests' | 'chats' | 'profile';
 
-function initials(name?: string | null) {
-  return (name || '?').trim().split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase()).join('') || '?';
-}
-
 function Avatar({ person, large = false }: { person?: Pick<PublicSocialProfile, 'displayName' | 'avatarUrl'> | null; large?: boolean }) {
-  return <span className={`person-avatar${large ? ' large' : ''}`}>{person?.avatarUrl ? <img src={person.avatarUrl} alt="" /> : initials(person?.displayName)}</span>;
+  return <span className={`person-avatar${large ? ' large' : ''}`}>{person?.avatarUrl ? <img src={person.avatarUrl} alt="" /> : <UserRound size={large ? 20 : 15} strokeWidth={1.6} />}</span>;
 }
 
 function stamp(value?: string | null) {

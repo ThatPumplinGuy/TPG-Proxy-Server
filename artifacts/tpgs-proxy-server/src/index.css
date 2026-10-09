@@ -178,10 +178,10 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 }
 
 /* Account + social workspace */
-.profile-trigger { width:30px;height:30px;flex:none;display:grid;place-items:center;padding:0;border:1px solid rgba(230,239,233,.13);border-radius:50%;background:#242a35;color:#c2d0cb;cursor:pointer;overflow:hidden;transition:border-color .16s,transform .16s; }
-.profile-trigger:hover { border-color:var(--accent-color);transform:scale(1.04); }
+.profile-trigger { width:30px;height:30px;flex:none;display:grid;place-items:center;padding:0;border:1px solid transparent;border-radius:50%;background:transparent;color:#c2d0cb;cursor:pointer;overflow:hidden;transition:border-color .16s,background .16s,transform .16s; }
+.profile-trigger:hover { border-color:var(--accent-color);background:rgba(0,245,138,.06);transform:scale(1.04); }
+.profile-trigger.has-avatar { border-color:rgba(230,239,233,.13);background:#242a35; }
 .profile-trigger img,.person-avatar img { display:block;width:100%;height:100%;object-fit:cover; }
-.profile-fallback { font-size:11px;font-weight:700;letter-spacing:.02em; }
 .auth-page { min-height:100dvh;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(360px,.9fr);background:#10151a;color:#e9eee9; }
 .auth-aside { position:relative;display:flex;flex-direction:column;justify-content:space-between;min-height:100dvh;padding:40px clamp(24px,7vw,100px);overflow:hidden;background:#172321; }
 .auth-aside:after { content:"";position:absolute;width:540px;height:540px;right:-210px;bottom:-190px;border:1px solid rgba(0,245,138,.13);border-radius:50%;box-shadow:0 0 0 55px rgba(0,245,138,.025),0 0 0 110px rgba(0,245,138,.02);pointer-events:none; }

@@ -230,7 +230,7 @@ function initializeProxyRuntime(): Promise<ScramjetController> {
 }
 
 function ProxyBrowser() {
-  const { isSignedIn, user } = useUser();
+  const { isSignedIn } = useUser();
   const [, setLocation] = useLocation();
   const healthQuery = useHealthCheck({ query: { queryKey: getHealthCheckQueryKey(), refetchInterval: 5000 } });
   const proxyQuery = useGetProxyStatus({
@@ -496,8 +496,8 @@ function ProxyBrowser() {
           </form>
           <button className="chrome-icon" type="button" title="Quick access" aria-label="Quick access" data-testid="button-quick-access" onClick={() => setDrawer('quick')}><Tag size={15} /></button>
           <button className="chrome-icon" type="button" title="Settings" aria-label="Settings" data-testid="button-settings" onClick={() => setDrawer('settings')}><Settings2 size={15} /></button>
-          <button className="profile-trigger" type="button" title={signedIn ? 'Account and social' : 'Sign in or open social'} aria-label="Open account and social panel" data-testid="button-social-profile" onClick={() => setSocialOpen(true)}>
-            {signedIn && socialProfile.data?.avatarUrl ? <img src={socialProfile.data.avatarUrl} alt="" /> : signedIn ? <span className="profile-fallback">{(socialProfile.data?.displayName || user?.fullName || user?.primaryEmailAddress?.emailAddress || '?').trim().split(/\s+/).slice(0, 2).map((part: string) => part[0]?.toUpperCase()).join('')}</span> : <UserRound size={15} />}
+          <button className={`profile-trigger${signedIn && socialProfile.data?.avatarUrl ? ' has-avatar' : ''}`} type="button" title={signedIn ? 'Account and social' : 'Sign in or open social'} aria-label="Open account and social panel" data-testid="button-social-profile" onClick={() => setSocialOpen(true)}>
+            {signedIn && socialProfile.data?.avatarUrl ? <img src={socialProfile.data.avatarUrl} alt="" /> : <UserRound size={15} />}
           </button>
         </div>
         <nav className="bookmarks-bar" aria-label="Bookmarks">
