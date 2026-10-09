@@ -65,6 +65,121 @@ paths:
           description: Sign in required
         "500":
           description: Failed to create upload URL
+  /image-host/uploads/request-url:
+    post:
+      operationId: requestHostedImageUploadUrl
+      tags: [storage]
+      summary: Request an upload URL for a hosted image
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HostedImageUploadInput"
+      responses:
+        "200":
+          description: Presigned upload URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostedImageUploadResponse"
+        "400":
+          description: Invalid image metadata
+        "401":
+          description: Sign in required
+  /image-host:
+    get:
+      operationId: listMyHostedImages
+      tags: [storage]
+      summary: List the current user's hosted images
+      responses:
+        "200":
+          description: Hosted images owned by the current user
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HostedImage"
+        "401":
+          description: Sign in required
+    post:
+      operationId: createHostedImage
+      tags: [storage]
+      summary: Create a public image URL for an uploaded image
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HostedImageInput"
+      responses:
+        "201":
+          description: Hosted image created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostedImage"
+        "400":
+          description: Invalid or mismatched image upload
+        "401":
+          description: Sign in required
+        "409":
+          description: Image URL slug is already in use
+  /image-host/{imageId}:
+    delete:
+      operationId: deleteHostedImage
+      tags: [storage]
+      summary: Delete one of the current user's hosted images
+      parameters:
+        - name: imageId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Image and public URL removed
+        "401":
+          description: Sign in required
+        "404":
+          description: Hosted image not found
+  /images/{slug}:
+    get:
+      operationId: getHostedImage
+      tags: [storage]
+      summary: Serve a publicly shared hosted image
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 64
+      responses:
+        "200":
+          description: Public image bytes
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+            image/gif:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: Image not found
   /social/me:
     get:
       operationId: getMySocialProfile
@@ -505,6 +620,80 @@ components:
         metadata:
           $ref: "#/components/schemas/UploadUrlRequest"
       required: [uploadURL, objectPath, metadata]
+    HostedImageUploadInput:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        size:
+          type: integer
+          minimum: 1
+          maximum: 10000000
+        contentType:
+          type: string
+          enum: [image/png, image/jpeg, image/webp, image/gif]
+      required: [name, size, contentType]
+    HostedImageUploadResponse:
+      type: object
+      properties:
+        uploadURL:
+          type: string
+          format: uri
+        objectPath:
+          type: string
+          minLength: 1
+        metadata:
+          $ref: "#/components/schemas/HostedImageUploadInput"
+      required: [uploadURL, objectPath, metadata]
+    HostedImageInput:
+      type: object
+      properties:
+        objectPath:
+          type: string
+          minLength: 1
+          maxLength: 500
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        size:
+          type: integer
+          minimum: 1
+          maximum: 10000000
+        contentType:
+          type: string
+          enum: [image/png, image/jpeg, image/webp, image/gif]
+        slug:
+          type: string
+          minLength: 3
+          maxLength: 64
+          pattern: "^[a-z0-9][a-z0-9_-]{1,62}[a-z0-9]$"
+      required: [objectPath, name, size, contentType]
+    HostedImage:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        name:
+          type: string
+        contentType:
+          type: string
+          enum: [image/png, image/jpeg, image/webp, image/gif]
+        size:
+          type: integer
+          minimum: 1
+        imageUrl:
+          type: string
+          description: Relative public URL for this image.
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, slug, name, contentType, size, imageUrl, createdAt]
     FriendRequestInput:
       type: object
       properties:

@@ -14,13 +14,14 @@ import {
 } from '@workspace/api-client-react';
 import type { PublicSocialProfile } from '@workspace/api-client-react';
 import { useClerk } from '@clerk/react';
+import { ImageHostPanel } from './image-host';
 
 type Props = {
   onClose: () => void;
   signedIn: boolean;
   onNavigate: (path: string) => void;
 };
-type Section = 'people' | 'requests' | 'chats' | 'profile';
+type Section = 'people' | 'requests' | 'chats' | 'images' | 'profile';
 
 function Avatar({ person, large = false }: { person?: Pick<PublicSocialProfile, 'displayName' | 'avatarUrl'> | null; large?: boolean }) {
   return <span className={`person-avatar${large ? ' large' : ''}`}>{person?.avatarUrl ? <img src={person.avatarUrl} alt="" /> : <UserRound size={large ? 20 : 15} strokeWidth={1.6} />}</span>;
@@ -189,7 +190,7 @@ export function SocialPanel({ onClose, signedIn, onNavigate }: Props) {
                 <button className="social-logout" type="button" onClick={() => void signOut({ redirectUrl: window.location.origin + import.meta.env.BASE_URL })} title="Sign out" aria-label="Sign out"><LogOut size={13} /></button>
               </div>
               <nav className="social-tabs" aria-label="Social sections">
-                {(['people', 'requests', 'chats', 'profile'] as Section[]).map((item) => <button key={item} className={`social-tab${section === item ? ' active' : ''}`} type="button" onClick={() => { setSection(item); setActiveConversation(null); setMutationError(''); setSuccessMessage(''); }}>{item === 'people' ? 'Find people' : item === 'requests' ? `Requests${(incoming.data?.length || 0) ? ` · ${incoming.data?.length}` : ''}` : item === 'chats' ? 'Messages' : 'Profile'}</button>)}
+                {(['people', 'requests', 'chats', 'images', 'profile'] as Section[]).map((item) => <button key={item} className={`social-tab${section === item ? ' active' : ''}`} type="button" onClick={() => { setSection(item); setActiveConversation(null); setMutationError(''); setSuccessMessage(''); }}>{item === 'people' ? 'Find people' : item === 'requests' ? `Requests${(incoming.data?.length || 0) ? ` · ${incoming.data?.length}` : ''}` : item === 'chats' ? 'Messages' : item === 'images' ? 'Images' : 'Profile'}</button>)}
               </nav>
               {mutationError && <div className="social-alert" role="alert" style={{ marginTop: 14 }}>{mutationError}</div>}
               {successMessage && <div className="auth-success" role="status" style={{ marginTop: 14 }}>{successMessage}</div>}
@@ -222,6 +223,8 @@ export function SocialPanel({ onClose, signedIn, onNavigate }: Props) {
                   <div className="avatar-note">{draft.length}/3000 characters · Messages are private to this conversation.</div>
                 </>}
               </>}
+
+              {section === 'images' && <ImageHostPanel />}
 
               {section === 'profile' && <>
                 <div className="social-section-title"><span>Your account</span></div>

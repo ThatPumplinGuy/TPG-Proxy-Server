@@ -112,6 +112,94 @@ export interface UploadUrlResponse {
   metadata: UploadUrlRequest;
 }
 
+export type HostedImageUploadInputContentType = typeof HostedImageUploadInputContentType[keyof typeof HostedImageUploadInputContentType];
+
+
+export const HostedImageUploadInputContentType = {
+  'image/png': 'image/png',
+  'image/jpeg': 'image/jpeg',
+  'image/webp': 'image/webp',
+  'image/gif': 'image/gif',
+} as const;
+
+export interface HostedImageUploadInput {
+  /**
+     * @minLength 1
+     * @maxLength 255
+     */
+  name: string;
+  /**
+     * @minimum 1
+     * @maximum 10000000
+     */
+  size: number;
+  contentType: HostedImageUploadInputContentType;
+}
+
+export interface HostedImageUploadResponse {
+  uploadURL: string;
+  /** @minLength 1 */
+  objectPath: string;
+  metadata: HostedImageUploadInput;
+}
+
+export type HostedImageInputContentType = typeof HostedImageInputContentType[keyof typeof HostedImageInputContentType];
+
+
+export const HostedImageInputContentType = {
+  'image/png': 'image/png',
+  'image/jpeg': 'image/jpeg',
+  'image/webp': 'image/webp',
+  'image/gif': 'image/gif',
+} as const;
+
+export interface HostedImageInput {
+  /**
+     * @minLength 1
+     * @maxLength 500
+     */
+  objectPath: string;
+  /**
+     * @minLength 1
+     * @maxLength 255
+     */
+  name: string;
+  /**
+     * @minimum 1
+     * @maximum 10000000
+     */
+  size: number;
+  contentType: HostedImageInputContentType;
+  /**
+     * @minLength 3
+     * @maxLength 64
+     * @pattern ^[a-z0-9][a-z0-9_-]{1,62}[a-z0-9]$
+     */
+  slug?: string;
+}
+
+export type HostedImageContentType = typeof HostedImageContentType[keyof typeof HostedImageContentType];
+
+
+export const HostedImageContentType = {
+  'image/png': 'image/png',
+  'image/jpeg': 'image/jpeg',
+  'image/webp': 'image/webp',
+  'image/gif': 'image/gif',
+} as const;
+
+export interface HostedImage {
+  id: string;
+  slug: string;
+  name: string;
+  contentType: HostedImageContentType;
+  /** @minimum 1 */
+  size: number;
+  /** Relative public URL for this image. */
+  imageUrl: string;
+  createdAt: string;
+}
+
 export interface FriendRequestInput {
   userId: string;
 }

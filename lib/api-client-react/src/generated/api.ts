@@ -29,6 +29,10 @@ import type {
   FriendRequestInput,
   GetConversationMessagesParams,
   HealthStatus,
+  HostedImage,
+  HostedImageInput,
+  HostedImageUploadInput,
+  HostedImageUploadResponse,
   ListFriendRequestsParams,
   MessageInput,
   MySocialProfile,
@@ -310,6 +314,410 @@ export const useRequestUploadUrl = <TError = ErrorType<void>,
       > => {
       return useMutation(getRequestUploadUrlMutationOptions(options));
     }
+
+export const getRequestHostedImageUploadUrlUrl = () => {
+
+
+
+
+  return `/api/image-host/uploads/request-url`
+}
+
+/**
+ * @summary Request an upload URL for a hosted image
+ */
+export const requestHostedImageUploadUrl = async (hostedImageUploadInput: HostedImageUploadInput, options?: Parameters<typeof customFetch>[1]): Promise<HostedImageUploadResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<HostedImageUploadResponse>(getRequestHostedImageUploadUrlUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(hostedImageUploadInput)
+  }
+);}
+
+
+
+
+
+export const getRequestHostedImageUploadUrlMutationKey = () => ['requestHostedImageUploadUrl'] as const;
+
+export const getRequestHostedImageUploadUrlMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof requestHostedImageUploadUrl>>, TError,RequestHostedImageUploadUrlMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof requestHostedImageUploadUrl>>, TError,RequestHostedImageUploadUrlMutationVariables, TContext> => {
+
+const mutationKey = getRequestHostedImageUploadUrlMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof requestHostedImageUploadUrl>>, RequestHostedImageUploadUrlMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  requestHostedImageUploadUrl(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RequestHostedImageUploadUrlMutationResult = NonNullable<Awaited<ReturnType<typeof requestHostedImageUploadUrl>>>
+    export type RequestHostedImageUploadUrlMutationBody = BodyType<HostedImageUploadInput>
+    export type RequestHostedImageUploadUrlMutationError = ErrorType<void>
+    export type RequestHostedImageUploadUrlMutationVariables = {data: BodyType<HostedImageUploadInput>}
+
+    /**
+ * @summary Request an upload URL for a hosted image
+ */
+export const useRequestHostedImageUploadUrl = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof requestHostedImageUploadUrl>>, TError,RequestHostedImageUploadUrlMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof requestHostedImageUploadUrl>>,
+        TError,
+        RequestHostedImageUploadUrlMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRequestHostedImageUploadUrlMutationOptions(options));
+    }
+
+export const getListMyHostedImagesUrl = () => {
+
+
+
+
+  return `/api/image-host`
+}
+
+/**
+ * @summary List the current user's hosted images
+ */
+export const listMyHostedImages = async ( options?: Parameters<typeof customFetch>[1]): Promise<HostedImage[]> => {
+
+  return customFetch<HostedImage[]>(getListMyHostedImagesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListMyHostedImagesQueryKey = () => {
+    return [
+    `/api/image-host`
+    ] as const;
+    }
+
+
+export const getListMyHostedImagesQueryOptions = <TData = Awaited<ReturnType<typeof listMyHostedImages>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listMyHostedImages>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListMyHostedImagesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listMyHostedImages>>> = ({ signal }) => listMyHostedImages({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listMyHostedImages>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListMyHostedImagesQueryResult = NonNullable<Awaited<ReturnType<typeof listMyHostedImages>>>
+export type ListMyHostedImagesQueryError = ErrorType<void>
+
+
+/**
+ * @summary List the current user's hosted images
+ */
+
+export function useListMyHostedImages<TData = Awaited<ReturnType<typeof listMyHostedImages>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listMyHostedImages>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListMyHostedImagesQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateHostedImageUrl = () => {
+
+
+
+
+  return `/api/image-host`
+}
+
+/**
+ * @summary Create a public image URL for an uploaded image
+ */
+export const createHostedImage = async (hostedImageInput: HostedImageInput, options?: Parameters<typeof customFetch>[1]): Promise<HostedImage> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<HostedImage>(getCreateHostedImageUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(hostedImageInput)
+  }
+);}
+
+
+
+
+
+export const getCreateHostedImageMutationKey = () => ['createHostedImage'] as const;
+
+export const getCreateHostedImageMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createHostedImage>>, TError,CreateHostedImageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createHostedImage>>, TError,CreateHostedImageMutationVariables, TContext> => {
+
+const mutationKey = getCreateHostedImageMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createHostedImage>>, CreateHostedImageMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createHostedImage(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateHostedImageMutationResult = NonNullable<Awaited<ReturnType<typeof createHostedImage>>>
+    export type CreateHostedImageMutationBody = BodyType<HostedImageInput>
+    export type CreateHostedImageMutationError = ErrorType<void>
+    export type CreateHostedImageMutationVariables = {data: BodyType<HostedImageInput>}
+
+    /**
+ * @summary Create a public image URL for an uploaded image
+ */
+export const useCreateHostedImage = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createHostedImage>>, TError,CreateHostedImageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createHostedImage>>,
+        TError,
+        CreateHostedImageMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateHostedImageMutationOptions(options));
+    }
+
+export const getDeleteHostedImageUrl = (imageId: string,) => {
+
+
+
+
+  return `/api/image-host/${imageId}`
+}
+
+/**
+ * @summary Delete one of the current user's hosted images
+ */
+export const deleteHostedImage = async (imageId: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getDeleteHostedImageUrl(imageId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteHostedImageMutationKey = () => ['deleteHostedImage'] as const;
+
+export const getDeleteHostedImageMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteHostedImage>>, TError,DeleteHostedImageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteHostedImage>>, TError,DeleteHostedImageMutationVariables, TContext> => {
+
+const mutationKey = getDeleteHostedImageMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteHostedImage>>, DeleteHostedImageMutationVariables> = (props) => {
+          const {imageId} = props ?? {};
+
+          return  deleteHostedImage(imageId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteHostedImageMutationResult = NonNullable<Awaited<ReturnType<typeof deleteHostedImage>>>
+
+    export type DeleteHostedImageMutationError = ErrorType<void>
+    export type DeleteHostedImageMutationVariables = {imageId: string}
+
+    /**
+ * @summary Delete one of the current user's hosted images
+ */
+export const useDeleteHostedImage = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteHostedImage>>, TError,DeleteHostedImageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof deleteHostedImage>>,
+        TError,
+        DeleteHostedImageMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteHostedImageMutationOptions(options));
+    }
+
+export const getGetHostedImageUrl = (slug: string,) => {
+
+
+
+
+  return `/api/images/${slug}`
+}
+
+/**
+ * @summary Serve a publicly shared hosted image
+ */
+export const getHostedImage = async (slug: string, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
+
+  return customFetch<Blob>(getGetHostedImageUrl(slug),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetHostedImageQueryKey = (slug: string,) => {
+    return [
+    `/api/images/${slug}`
+    ] as const;
+    }
+
+
+export const getGetHostedImageQueryOptions = <TData = Awaited<ReturnType<typeof getHostedImage>>, TError = ErrorType<void>>(slug: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getHostedImage>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetHostedImageQueryKey(slug);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getHostedImage>>> = ({ signal }) => getHostedImage(slug, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: slug !== null && slug !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHostedImage>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetHostedImageQueryResult = NonNullable<Awaited<ReturnType<typeof getHostedImage>>>
+export type GetHostedImageQueryError = ErrorType<void>
+
+
+/**
+ * @summary Serve a publicly shared hosted image
+ */
+
+export function useGetHostedImage<TData = Awaited<ReturnType<typeof getHostedImage>>, TError = ErrorType<void>>(
+ slug: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getHostedImage>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetHostedImageQueryOptions(slug,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGetMySocialProfileUrl = () => {
 

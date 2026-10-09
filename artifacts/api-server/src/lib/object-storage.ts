@@ -73,9 +73,34 @@ export async function createAvatarUpload(
   };
 }
 
+export async function createHostedImageUpload(
+  clerkUserId: string,
+): Promise<{ uploadURL: string; objectPath: string }> {
+  if (!/^user_[A-Za-z0-9]+$/.test(clerkUserId)) {
+    throw new Error("Invalid authenticated user identifier.");
+  }
+  const objectName = `uploads/${clerkUserId}/images/${randomUUID()}`;
+  const { bucketName } = parseObjectPath(`${privateObjectDir()}/${objectName}`);
+  return {
+    uploadURL: await signUploadUrl(bucketName, objectName),
+    objectPath: `/objects/${objectName}`,
+  };
+}
+
 export function isOwnedAvatarUpload(objectPath: string, clerkUserId: string): boolean {
   return new RegExp(
     `^/objects/uploads/${clerkUserId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/[0-9a-f-]{36}$`,
+    "i",
+  ).test(objectPath);
+}
+
+export function isOwnedHostedImageUpload(
+  objectPath: string,
+  clerkUserId: string,
+): boolean {
+  const escapedUserId = clerkUserId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(
+    `^/objects/uploads/${escapedUserId}/images/[0-9a-f-]{36}$`,
     "i",
   ).test(objectPath);
 }

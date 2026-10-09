@@ -228,6 +228,32 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .social-tabs { display:flex;gap:5px;padding:4px;border:1px solid rgba(230,239,233,.07);border-radius:9px;background:#171e21; }
 .social-tab { flex:1;padding:8px 4px;border:0;border-radius:6px;background:transparent;color:#84918b;font-size:10px;cursor:pointer; }
 .social-tab.active { background:#27332e;color:#c6f0d6; }
+.image-host-note { margin:0 0 14px;color:#87948c;font-size:10px;line-height:1.55; }
+.image-host-form { display:flex;flex-direction:column;gap:11px;padding:13px;border:1px solid rgba(230,239,233,.08);border-radius:10px;background:#171e21; }
+.image-host-field { display:flex;flex-direction:column;gap:6px;color:#c2cec5;font-size:10px; }
+.image-host-field small { color:#77847c;font-size:9px;font-weight:400; }
+.image-host-field input:not([type=file]) { width:100%;height:36px;padding:0 10px;border:1px solid var(--line);border-radius:7px;outline:none;background:#11181a;color:#e5eee7;font-size:11px; }
+.image-host-field input:focus { border-color:rgba(0,245,138,.42); }
+.image-host-field input[type=file] { width:100%;padding:8px;border:1px solid var(--line);border-radius:7px;background:#11181a;color:#a9b5ad;font-size:10px; }
+.image-host-submit { display:flex;align-items:center;justify-content:center;gap:7px;min-height:36px;border:0;border-radius:7px;background:var(--accent-color);color:#07130c;font-size:11px;font-weight:650;cursor:pointer; }
+.image-host-submit:disabled { opacity:.5;cursor:not-allowed; }
+.image-host-alert,.image-host-success { padding:9px 10px;border:1px solid rgba(255,130,130,.16);border-radius:7px;color:#dfa39d;font-size:10px;line-height:1.4; }
+.image-host-success { border-color:rgba(0,245,138,.17);color:#a5eac0; }
+.image-host-library-heading { display:flex;align-items:center;justify-content:space-between;margin:19px 0 8px;color:#c2cec5;font-size:10px; }
+.image-host-library-heading span { color:#77847c;font-size:9px;font-weight:400; }
+.image-host-grid { display:grid;grid-template-columns:1fr;gap:9px; }
+.image-host-card { min-width:0;display:grid;grid-template-columns:68px minmax(0,1fr);gap:8px 10px;padding:9px;border:1px solid rgba(230,239,233,.08);border-radius:9px;background:#171e21; }
+.image-host-preview { grid-row:span 2;width:68px;height:68px;overflow:hidden;border-radius:6px;background:#0e1415; }
+.image-host-preview img { display:block;width:100%;height:100%;object-fit:cover; }
+.image-host-card-info { min-width:0;display:flex;flex-direction:column;justify-content:center;gap:5px; }
+.image-host-card-info strong { overflow:hidden;color:#d9e3dc;font-size:10px;text-overflow:ellipsis;white-space:nowrap; }
+.image-host-card-info span { overflow:hidden;color:#829087;font-size:9px;text-overflow:ellipsis;white-space:nowrap; }
+.image-host-url { grid-column:1 / -1;width:100%;height:29px;padding:0 8px;border:1px solid rgba(230,239,233,.07);border-radius:5px;outline:none;background:#11181a;color:#8e9b92;font-size:9px; }
+.image-host-actions { display:flex;align-items:center;gap:6px; }
+.image-host-actions button,.image-host-actions a { display:flex;align-items:center;justify-content:center;gap:5px;min-width:29px;height:28px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:transparent;color:#afbbb2;font-size:9px;text-decoration:none;cursor:pointer; }
+.image-host-actions button:hover,.image-host-actions a:hover { border-color:rgba(0,245,138,.25);color:#c6f0d6; }
+.image-host-actions .image-host-delete { margin-left:auto;color:#d99a92; }
+.image-host-actions button:disabled { opacity:.5;cursor:not-allowed; }
 .social-section-title { display:flex;align-items:center;justify-content:space-between;margin:22px 0 10px;color:#9eaaa3;font-size:10px;font-weight:600;letter-spacing:.1em;text-transform:uppercase; }
 .social-search { display:flex;align-items:center;gap:9px;height:39px;padding:0 11px;border:1px solid rgba(230,239,233,.1);border-radius:8px;background:#171e21;color:#77867e; }
 .social-search input { min-width:0;flex:1;border:0;outline:0;background:transparent;color:#e6eee8;font-size:12px; }

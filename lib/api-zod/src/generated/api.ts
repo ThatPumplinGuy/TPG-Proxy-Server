@@ -63,6 +63,120 @@ export const RequestUploadUrlResponse = zod.object({
 
 
 /**
+ * @summary Request an upload URL for a hosted image
+ */
+export const requestHostedImageUploadUrlBodyNameMax = 255;
+
+export const requestHostedImageUploadUrlBodySizeMax = 10000000;
+
+
+
+export const RequestHostedImageUploadUrlBody = zod.object({
+  "name": zod.string().min(1).max(requestHostedImageUploadUrlBodyNameMax),
+  "size": zod.number().int().min(1).max(requestHostedImageUploadUrlBodySizeMax),
+  "contentType": zod.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+})
+
+
+export const requestHostedImageUploadUrlResponseMetadataNameMax = 255;
+
+export const requestHostedImageUploadUrlResponseMetadataSizeMax = 10000000;
+
+
+
+export const RequestHostedImageUploadUrlResponse = zod.object({
+  "uploadURL": zod.string().url(),
+  "objectPath": zod.string().min(1),
+  "metadata": zod.object({
+  "name": zod.string().min(1).max(requestHostedImageUploadUrlResponseMetadataNameMax),
+  "size": zod.number().int().min(1).max(requestHostedImageUploadUrlResponseMetadataSizeMax),
+  "contentType": zod.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+})
+})
+
+
+/**
+ * @summary List the current user's hosted images
+ */
+
+
+
+export const ListMyHostedImagesResponseItem = zod.object({
+  "id": zod.string().uuid(),
+  "slug": zod.string(),
+  "name": zod.string(),
+  "contentType": zod.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']),
+  "size": zod.number().int().min(1),
+  "imageUrl": zod.string().describe('Relative public URL for this image.'),
+  "createdAt": zod.coerce.date()
+})
+export const ListMyHostedImagesResponse = zod.array(ListMyHostedImagesResponseItem)
+
+
+/**
+ * @summary Create a public image URL for an uploaded image
+ */
+export const createHostedImageBodyObjectPathMax = 500;
+
+export const createHostedImageBodyNameMax = 255;
+
+export const createHostedImageBodySizeMax = 10000000;
+
+export const createHostedImageBodySlugMin = 3;
+export const createHostedImageBodySlugMax = 64;
+
+
+export const createHostedImageBodySlugRegExp = new RegExp('^[a-z0-9][a-z0-9_-]{1,62}[a-z0-9]$');
+
+
+export const CreateHostedImageBody = zod.object({
+  "objectPath": zod.string().min(1).max(createHostedImageBodyObjectPathMax),
+  "name": zod.string().min(1).max(createHostedImageBodyNameMax),
+  "size": zod.number().int().min(1).max(createHostedImageBodySizeMax),
+  "contentType": zod.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']),
+  "slug": zod.string().min(createHostedImageBodySlugMin).max(createHostedImageBodySlugMax).regex(createHostedImageBodySlugRegExp).optional()
+})
+
+
+
+
+export const CreateHostedImageResponse = zod.object({
+  "id": zod.string().uuid(),
+  "slug": zod.string(),
+  "name": zod.string(),
+  "contentType": zod.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']),
+  "size": zod.number().int().min(1),
+  "imageUrl": zod.string().describe('Relative public URL for this image.'),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Delete one of the current user's hosted images
+ */
+export const DeleteHostedImageParams = zod.object({
+  "imageId": zod.coerce.string().uuid()
+})
+
+export const DeleteHostedImageResponse = zod.void()
+
+
+/**
+ * @summary Serve a publicly shared hosted image
+ */
+export const getHostedImagePathSlugMin = 3;
+export const getHostedImagePathSlugMax = 64;
+
+
+
+export const GetHostedImageParams = zod.object({
+  "slug": zod.coerce.string().min(getHostedImagePathSlugMin).max(getHostedImagePathSlugMax)
+})
+
+export const GetHostedImageResponse = zod.unknown()
+
+
+/**
  * @summary Get the current user's social profile
  */
 export const GetMySocialProfileResponse = zod.object({
