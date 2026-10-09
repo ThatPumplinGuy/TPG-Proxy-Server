@@ -12,6 +12,8 @@ tags:
     description: Health operations
   - name: social
     description: Friends and direct messages
+  - name: storage
+    description: Private profile-photo uploads
 paths:
   /healthz:
     get:
@@ -39,6 +41,30 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProxyStatus"
+  /storage/uploads/request-url:
+    post:
+      operationId: requestUploadUrl
+      tags: [storage]
+      summary: Request a private avatar upload URL
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UploadUrlRequest"
+      responses:
+        "200":
+          description: Presigned upload URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadUrlResponse"
+        "400":
+          description: Invalid upload metadata
+        "401":
+          description: Sign in required
+        "500":
+          description: Failed to create upload URL
   /social/me:
     get:
       operationId: getMySocialProfile
@@ -53,6 +79,29 @@ paths:
                 $ref: "#/components/schemas/MySocialProfile"
         "401":
           description: Sign in required
+    patch:
+      operationId: updateMySocialProfile
+      tags: [social]
+      summary: Update the current user's public profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProfileInput"
+      responses:
+        "200":
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MySocialProfile"
+        "400":
+          description: Invalid profile details
+        "401":
+          description: Sign in required
+        "409":
+          description: Username is already in use
   /social/me/avatar:
     put:
       operationId: uploadMyAvatar
@@ -411,11 +460,51 @@ components:
         contentType:
           type: string
           enum: [image/png, image/jpeg, image/webp]
-        imageData:
+        objectPath:
           type: string
           minLength: 1
-          maxLength: 700000
-      required: [contentType, imageData]
+          maxLength: 500
+      required: [contentType, objectPath]
+    ProfileInput:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 30
+          pattern: "^[a-z0-9][a-z0-9_-]{2,29}$"
+        displayName:
+          type: string
+          minLength: 2
+          maxLength: 100
+      required: [username, displayName]
+    UploadUrlRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        size:
+          type: integer
+          minimum: 1
+          maximum: 500000
+        contentType:
+          type: string
+          enum: [image/png, image/jpeg, image/webp]
+      required: [name, size, contentType]
+    UploadUrlResponse:
+      type: object
+      properties:
+        uploadURL:
+          type: string
+          format: uri
+        objectPath:
+          type: string
+          minLength: 1
+        metadata:
+          $ref: "#/components/schemas/UploadUrlRequest"
+      required: [uploadURL, objectPath, metadata]
     FriendRequestInput:
       type: object
       properties:

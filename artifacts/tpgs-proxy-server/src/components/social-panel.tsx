@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   ArrowLeft, Check, ImagePlus, LogOut, MessageCircle, Search, Send, ShieldCheck, Trash2, UserPlus, Users, X,
@@ -9,10 +9,11 @@ import {
   getListFriendsQueryKey, getListFriendRequestsQueryKey, getSearchSocialUsersQueryKey,
   useDeleteMyAvatar, useGetConversationMessages, useGetMySocialProfile, useListConversations,
   useListFriendRequests, useListFriends, useRemoveFriend, useRespondToFriendRequest,
-  useSearchSocialUsers, useSendFriendRequest, useSendMessage, useUploadMyAvatar,
+  useRequestUploadUrl, useSearchSocialUsers, useSendFriendRequest, useSendMessage,
+  useUpdateMySocialProfile, useUploadMyAvatar,
 } from '@workspace/api-client-react';
 import type { PublicSocialProfile } from '@workspace/api-client-react';
-import { authClient } from '@/lib/auth-client';
+import { useClerk } from '@clerk/react';
 
 type Props = {
   onClose: () => void;
@@ -37,6 +38,7 @@ function stamp(value?: string | null) {
 
 export function SocialPanel({ onClose, signedIn, onNavigate }: Props) {
   const client = useQueryClient();
+  const { signOut } = useClerk();
   const profile = useGetMySocialProfile({ query: { queryKey: getGetMySocialProfileQueryKey(), enabled: signedIn, retry: false } });
   const friends = useListFriends({ query: { queryKey: getListFriendsQueryKey(), enabled: signedIn, refetchOnMount: 'always' } });
   const incoming = useListFriendRequests({ direction: 'incoming' }, { query: { queryKey: getListFriendRequestsQueryKey({ direction: 'incoming' }), enabled: signedIn, refetchOnMount: 'always' } });
@@ -44,6 +46,8 @@ export function SocialPanel({ onClose, signedIn, onNavigate }: Props) {
   const conversations = useListConversations({ query: { queryKey: getListConversationsQueryKey(), enabled: signedIn, refetchOnMount: 'always', refetchInterval: 12000 } });
   const [section, setSection] = useState<Section>('people');
   const [query, setQuery] = useState('');
+  const [editDisplayName, setEditDisplayName] = useState('');
+  const [editUsername, setEditUsername] = useState('');
   const normalizedQuery = query.trim();
   const search = useSearchSocialUsers({ q: normalizedQuery.length >= 2 ? normalizedQuery : '  ' }, {
     query: { queryKey: getSearchSocialUsersQueryKey({ q: normalizedQuery.length >= 2 ? normalizedQuery : '  ' }), enabled: signedIn && normalizedQuery.length >= 2, retry: false },
@@ -57,6 +61,8 @@ export function SocialPanel({ onClose, signedIn, onNavigate }: Props) {
   const respondRequest = useRespondToFriendRequest();
   const removeFriend = useRemoveFriend();
   const uploadAvatar = useUploadMyAvatar();
+  const requestAvatarUpload = useRequestUploadUrl();
+  const updateProfile = useUpdateMySocialProfile();
   const deleteAvatar = useDeleteMyAvatar();
   const sendMessage = useSendMessage();
   const messages = useGetConversationMessages(activeConversation || '', { limit: 100 }, {
@@ -72,6 +78,12 @@ export function SocialPanel({ onClose, signedIn, onNavigate }: Props) {
   const conversation = conversations.data?.find((item) => item.id === activeConversation);
   const friendIds = useMemo(() => new Set(friends.data?.map((friend) => friend.id) || []), [friends.data]);
   const outgoingIds = useMemo(() => new Set(outgoing.data?.map((request) => request.user.id) || []), [outgoing.data]);
+
+  useEffect(() => {
+    if (!currentProfile) return;
+    setEditDisplayName(currentProfile.displayName);
+    setEditUsername(currentProfile.username);
+  }, [currentProfile?.displayName, currentProfile?.username]);
 
   const refreshSocial = async () => {
     await Promise.all([
@@ -105,13 +117,21 @@ export function SocialPanel({ onClose, signedIn, onNavigate }: Props) {
       return;
     }
     try {
-      const imageData = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onerror = () => reject(new Error('The image could not be read.'));
-        reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
-        reader.readAsDataURL(file);
+      const contentType = file.type as 'image/png' | 'image/jpeg' | 'image/webp';
+      const requestedUpload = await requestAvatarUpload.mutateAsync({
+        data: { name: file.name, size: file.size, contentType },
       });
-      await uploadAvatar.mutateAsync({ data: { contentType: file.type as 'image/png' | 'image/jpeg' | 'image/webp', imageData } });
+      const uploadResponse = await fetch(requestedUpload.uploadURL, {
+        method: 'PUT',
+        headers: { 'Content-Type': contentType },
+        body: file,
+      });
+      if (!uploadResponse.ok) {
+        throw new Error('The photo could not be uploaded to storage.');
+      }
+      await uploadAvatar.mutateAsync({
+        data: { contentType, objectPath: requestedUpload.objectPath },
+      });
       await client.invalidateQueries({ queryKey: getGetMySocialProfileQueryKey() });
       setSuccessMessage('Profile photo updated.');
     } catch (error) {
@@ -133,6 +153,18 @@ export function SocialPanel({ onClose, signedIn, onNavigate }: Props) {
     } catch (error) {
       setMutationError(error instanceof Error ? error.message : 'Message could not be sent.');
     }
+  };
+  const submitProfile = async (event: FormEvent) => {
+    event.preventDefault();
+    await run(async () => {
+      await updateProfile.mutateAsync({
+        data: {
+          displayName: editDisplayName.trim(),
+          username: editUsername.trim().toLowerCase(),
+        },
+      });
+      await client.invalidateQueries({ queryKey: getGetMySocialProfileQueryKey() });
+    }, 'Profile updated.');
   };
 
   return (
@@ -158,7 +190,7 @@ export function SocialPanel({ onClose, signedIn, onNavigate }: Props) {
               <div className="social-user">
                 <Avatar person={currentProfile} />
                 <div className="social-name"><strong>{currentProfile?.displayName || 'Your profile'}</strong><span>@{currentProfile?.username}</span></div>
-                <button className="social-logout" type="button" onClick={() => void authClient.signOut()} title="Sign out"><LogOut size={13} /></button>
+                <button className="social-logout" type="button" onClick={() => void signOut({ redirectUrl: window.location.origin + import.meta.env.BASE_URL })} title="Sign out" aria-label="Sign out"><LogOut size={13} /></button>
               </div>
               <nav className="social-tabs" aria-label="Social sections">
                 {(['people', 'requests', 'chats', 'profile'] as Section[]).map((item) => <button key={item} className={`social-tab${section === item ? ' active' : ''}`} type="button" onClick={() => { setSection(item); setActiveConversation(null); setMutationError(''); setSuccessMessage(''); }}>{item === 'people' ? 'Find people' : item === 'requests' ? `Requests${(incoming.data?.length || 0) ? ` · ${incoming.data?.length}` : ''}` : item === 'chats' ? 'Messages' : 'Profile'}</button>)}
@@ -200,11 +232,16 @@ export function SocialPanel({ onClose, signedIn, onNavigate }: Props) {
                 <div className="profile-card">
                   <div className="profile-card-main"><Avatar person={currentProfile} large /><div className="social-name"><strong>{currentProfile?.displayName}</strong><span>@{currentProfile?.username}</span></div></div>
                   <div className="profile-details"><div className="profile-detail"><span>Email</span><strong>{currentProfile?.email}</strong></div><div className="profile-detail"><span>Member since</span><strong>{currentProfile?.createdAt ? new Date(currentProfile.createdAt).toLocaleDateString() : '—'}</strong></div></div>
+                  <form className="profile-edit-form" onSubmit={(event) => void submitProfile(event)}>
+                    <div className="auth-field"><label htmlFor="social-display-name">Display name</label><input id="social-display-name" value={editDisplayName} maxLength={100} minLength={2} onChange={(event) => setEditDisplayName(event.target.value)} required /></div>
+                    <div className="auth-field"><label htmlFor="social-username">Username</label><input id="social-username" value={editUsername} maxLength={30} minLength={3} pattern="[a-z0-9][a-z0-9_-]{2,29}" onChange={(event) => setEditUsername(event.target.value.replace(/\s/g, '').toLowerCase())} required /><span className="avatar-note">Use 3–30 lowercase letters, numbers, hyphens, or underscores.</span></div>
+                    <button className="auth-submit" type="submit" disabled={updateProfile.isPending}>{updateProfile.isPending ? 'Saving…' : 'Save profile'}</button>
+                  </form>
                   <div className="avatar-controls"><label><ImagePlus size={14} />{uploadAvatar.isPending ? 'Uploading…' : currentProfile?.avatarUrl ? 'Change photo' : 'Add photo'}<input ref={fileRef} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => void uploadFile(event.target.files?.[0])} /></label>
                     {currentProfile?.avatarUrl && <button type="button" disabled={deleteAvatar.isPending} onClick={() => void run(async () => { await deleteAvatar.mutateAsync(); await client.invalidateQueries({ queryKey: getGetMySocialProfileQueryKey() }); }, 'Profile photo removed.')}><Trash2 size={13} /> Remove photo</button>}</div>
                   <p className="avatar-note">PNG, JPEG, or WebP · up to 500 KB. Your photo appears on your profile and in conversations.</p>
                 </div>
-                <button className="panel-link" style={{ marginTop: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }} type="button" onClick={() => void authClient.signOut()}>Sign out <LogOut size={14} /></button>
+                <button className="panel-link" style={{ marginTop: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }} type="button" onClick={() => void signOut({ redirectUrl: window.location.origin + import.meta.env.BASE_URL })}>Sign out <LogOut size={14} /></button>
               </>}
             </>
           )}

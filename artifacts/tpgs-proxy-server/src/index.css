@@ -1,5 +1,7 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Outfit:wght@400;500;600;700;800&display=swap');
+@layer theme, base, clerk, components, utilities;
 @import 'tailwindcss';
+@import '@clerk/themes/shadcn.css';
 @import 'tw-animate-css';
 
 @custom-variant dark (&:is(.dark *));
@@ -191,7 +193,12 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .auth-aside-copy p { max-width:410px;color:#a4b0aa;font-size:15px;line-height:1.65; }
 .auth-aside-foot { position:relative;z-index:1;color:#74847b;font:10px var(--app-font-mono); }
 .auth-main { display:grid;place-items:center;padding:35px 24px;background:#10151a; }
-.auth-card { width:min(100%,390px); }
+.auth-card { width:min(100%,440px); }
+.clerk-auth-mount { width:100%; }
+.cl-formFieldInput::placeholder { color:#87938b !important;opacity:1; }
+.cl-formFieldInput:focus { border-color:#00f58a !important;box-shadow:0 0 0 2px rgba(0,245,138,.12) !important; }
+.cl-formButtonPrimary:hover { background:#37ffab !important; }
+.cl-socialButtonsBlockButton:hover { border-color:rgba(0,245,138,.45) !important; }
 .auth-card h2 { margin:0 0 8px;font-size:27px;letter-spacing:-.045em; }
 .auth-intro { margin:0 0 28px;color:#89958f;font-size:13px;line-height:1.55; }
 .auth-field { display:flex;flex-direction:column;gap:7px;margin:0 0 16px; }
@@ -261,7 +268,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 @media(max-width:760px) {
  .auth-page { grid-template-columns:1fr; }
  .auth-aside { display:none; }
- .auth-main { min-height:100dvh;padding:26px; }
+ .auth-main { min-width:0;width:100%;min-height:100dvh;padding:20px 16px; }
+ .auth-card { min-width:0;width:100%; }
  .social-content { width:100%;border-left:0; }
  .social-body { padding-inline:17px; }
 }

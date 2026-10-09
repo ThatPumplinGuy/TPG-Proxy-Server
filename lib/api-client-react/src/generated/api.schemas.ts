@@ -63,9 +63,53 @@ export interface AvatarInput {
   contentType: AvatarInputContentType;
   /**
      * @minLength 1
-     * @maxLength 700000
+     * @maxLength 500
      */
-  imageData: string;
+  objectPath: string;
+}
+
+export interface ProfileInput {
+  /**
+     * @minLength 3
+     * @maxLength 30
+     * @pattern ^[a-z0-9][a-z0-9_-]{2,29}$
+     */
+  username: string;
+  /**
+     * @minLength 2
+     * @maxLength 100
+     */
+  displayName: string;
+}
+
+export type UploadUrlRequestContentType = typeof UploadUrlRequestContentType[keyof typeof UploadUrlRequestContentType];
+
+
+export const UploadUrlRequestContentType = {
+  'image/png': 'image/png',
+  'image/jpeg': 'image/jpeg',
+  'image/webp': 'image/webp',
+} as const;
+
+export interface UploadUrlRequest {
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  name: string;
+  /**
+     * @minimum 1
+     * @maximum 500000
+     */
+  size: number;
+  contentType: UploadUrlRequestContentType;
+}
+
+export interface UploadUrlResponse {
+  uploadURL: string;
+  /** @minLength 1 */
+  objectPath: string;
+  metadata: UploadUrlRequest;
 }
 
 export interface FriendRequestInput {

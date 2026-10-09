@@ -30,6 +30,39 @@ export const GetProxyStatusResponse = zod.object({
 
 
 /**
+ * @summary Request a private avatar upload URL
+ */
+export const requestUploadUrlBodyNameMax = 200;
+
+export const requestUploadUrlBodySizeMax = 500000;
+
+
+
+export const RequestUploadUrlBody = zod.object({
+  "name": zod.string().min(1).max(requestUploadUrlBodyNameMax),
+  "size": zod.number().int().min(1).max(requestUploadUrlBodySizeMax),
+  "contentType": zod.enum(['image/png', 'image/jpeg', 'image/webp'])
+})
+
+
+export const requestUploadUrlResponseMetadataNameMax = 200;
+
+export const requestUploadUrlResponseMetadataSizeMax = 500000;
+
+
+
+export const RequestUploadUrlResponse = zod.object({
+  "uploadURL": zod.string().url(),
+  "objectPath": zod.string().min(1),
+  "metadata": zod.object({
+  "name": zod.string().min(1).max(requestUploadUrlResponseMetadataNameMax),
+  "size": zod.number().int().min(1).max(requestUploadUrlResponseMetadataSizeMax),
+  "contentType": zod.enum(['image/png', 'image/jpeg', 'image/webp'])
+})
+})
+
+
+/**
  * @summary Get the current user's social profile
  */
 export const GetMySocialProfileResponse = zod.object({
@@ -43,15 +76,43 @@ export const GetMySocialProfileResponse = zod.object({
 
 
 /**
+ * @summary Update the current user's public profile
+ */
+export const updateMySocialProfileBodyUsernameMin = 3;
+export const updateMySocialProfileBodyUsernameMax = 30;
+
+
+export const updateMySocialProfileBodyUsernameRegExp = new RegExp('^[a-z0-9][a-z0-9_-]{2,29}$');
+export const updateMySocialProfileBodyDisplayNameMin = 2;
+export const updateMySocialProfileBodyDisplayNameMax = 100;
+
+
+
+export const UpdateMySocialProfileBody = zod.object({
+  "username": zod.string().min(updateMySocialProfileBodyUsernameMin).max(updateMySocialProfileBodyUsernameMax).regex(updateMySocialProfileBodyUsernameRegExp),
+  "displayName": zod.string().min(updateMySocialProfileBodyDisplayNameMin).max(updateMySocialProfileBodyDisplayNameMax)
+})
+
+export const UpdateMySocialProfileResponse = zod.object({
+  "id": zod.string().uuid(),
+  "email": zod.string().email(),
+  "username": zod.string(),
+  "displayName": zod.string(),
+  "avatarUrl": zod.string().nullable(),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
  * @summary Upload a portable profile photo
  */
-export const uploadMyAvatarBodyImageDataMax = 700000;
+export const uploadMyAvatarBodyObjectPathMax = 500;
 
 
 
 export const UploadMyAvatarBody = zod.object({
   "contentType": zod.enum(['image/png', 'image/jpeg', 'image/webp']),
-  "imageData": zod.string().min(1).max(uploadMyAvatarBodyImageDataMax)
+  "objectPath": zod.string().min(1).max(uploadMyAvatarBodyObjectPathMax)
 })
 
 export const UploadMyAvatarResponse = zod.object({

@@ -17,15 +17,18 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { useGetProxyStatus, getGetProxyStatusQueryKey, useHealthCheck, getHealthCheckQueryKey, getGetMySocialProfileQueryKey, useGetMySocialProfile } from '@workspace/api-client-react';
 import type { ProxyStatus } from '@workspace/api-client-react';
+import { ClerkProvider, useClerk, useUser } from '@clerk/react';
+import { publishableKeyFromHost } from '@clerk/react/internal';
+import { shadcn } from '@clerk/themes';
+import { Route, Router as WouterRouter, Switch, useLocation } from 'wouter';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { SocialPanel } from '@/components/social-panel';
 import { AccountPage } from '@/components/account-page';
-import { authClient } from '@/lib/auth-client';
 
 type BookmarkEntry = {
   id: string;
@@ -59,6 +62,79 @@ declare global {
 }
 
 const queryClient = new QueryClient();
+const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
+const clerkPubKey = publishableKeyFromHost(
+  window.location.hostname,
+  import.meta.env.VITE_CLERK_PUBLISHABLE_KEY,
+);
+const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
+
+function stripBase(path: string): string {
+  return basePath && path.startsWith(basePath)
+    ? path.slice(basePath.length) || '/'
+    : path;
+}
+
+if (!clerkPubKey) {
+  throw new Error('Missing VITE_CLERK_PUBLISHABLE_KEY.');
+}
+
+const clerkAppearance = {
+  theme: shadcn,
+  cssLayerName: 'clerk',
+  options: {
+    logoPlacement: 'inside' as const,
+    logoLinkUrl: basePath || '/',
+    logoImageUrl: `${window.location.origin}${basePath}/logo.svg`,
+  },
+  variables: {
+    colorPrimary: '#00f58a',
+    colorForeground: '#e9eee9',
+    colorMutedForeground: '#a5b1aa',
+    colorDanger: '#f18d85',
+    colorBackground: '#111814',
+    colorInput: '#171e1b',
+    colorInputForeground: '#edf3ee',
+    colorNeutral: '#56645b',
+    fontFamily: 'Outfit, system-ui, sans-serif',
+    borderRadius: '0.65rem',
+  },
+  elements: {
+    rootBox: 'w-full flex justify-center',
+    cardBox: {
+      width: 'min(440px, 100%)',
+      maxWidth: '100%',
+      boxSizing: 'border-box',
+      overflow: 'hidden',
+      borderRadius: '1rem',
+      backgroundColor: '#101713',
+      border: '1px solid rgba(255,255,255,.1)',
+    },
+    card: '!shadow-none !border-0 !bg-transparent !rounded-none',
+    footer: '!shadow-none !border-0 !bg-transparent !rounded-none',
+    headerTitle: 'text-[#edf3ee] font-semibold',
+    headerSubtitle: 'text-[#aab5ae]',
+    socialButtonsBlockButtonText: 'text-[#edf3ee] font-medium',
+    formFieldLabel: 'text-[#c4cec7] font-medium',
+    footerActionLink: 'text-[#00f58a] font-medium',
+    footerActionText: 'text-[#aab5ae]',
+    dividerText: 'text-[#9ba79f]',
+    identityPreviewEditButton: 'text-[#00f58a]',
+    formFieldSuccessText: 'text-[#91e6b1]',
+    alertText: 'text-[#ffd0ca]',
+    logoBox: 'rounded-lg',
+    logoImage: 'object-contain',
+    socialButtonsBlockButton: 'border border-white/10 bg-[#171e1b] hover:bg-[#202a24]',
+    formButtonPrimary: 'bg-[#00f58a] text-[#09130d] font-semibold',
+    formFieldInput: 'border border-white/10 bg-[#171e1b] text-[#edf3ee]',
+    footerAction: 'border-t border-white/10',
+    dividerLine: 'bg-white/10',
+    alert: 'border border-red-300/20 bg-red-950/30',
+    otpCodeFieldInput: 'border border-white/10 bg-[#171e1b] text-[#edf3ee]',
+    formFieldRow: 'gap-2',
+    main: 'text-[#e9eee9]',
+  },
+};
 const SEARCH_ENGINES: SearchEngine[] = [
   { label: 'Google', url: 'https://www.google.com/search?q=' },
   { label: 'DuckDuckGo', url: 'https://duckduckgo.com/?q=' },
@@ -154,6 +230,8 @@ function initializeProxyRuntime(): Promise<ScramjetController> {
 }
 
 function ProxyBrowser() {
+  const { isSignedIn, user } = useUser();
+  const [, setLocation] = useLocation();
   const healthQuery = useHealthCheck({ query: { queryKey: getHealthCheckQueryKey(), refetchInterval: 5000 } });
   const proxyQuery = useGetProxyStatus({
     query: {
@@ -161,8 +239,7 @@ function ProxyBrowser() {
       refetchInterval: (query) => query.state.data?.status === 'ready' || query.state.data?.status === 'error' ? false : 750,
     },
   });
-  const session = authClient.useSession();
-  const signedIn = Boolean(session.data?.user);
+  const signedIn = Boolean(isSignedIn);
   const socialProfile = useGetMySocialProfile({ query: { queryKey: getGetMySocialProfileQueryKey(), enabled: signedIn, retry: false } });
   const [tabs, setTabs] = useState<TabRecord[]>([{ id: '1', title: 'New Tab', url: '', pendingUrl: '', home: true }]);
   const [activeTabId, setActiveTabId] = useState('1');
@@ -420,7 +497,7 @@ function ProxyBrowser() {
           <button className="chrome-icon" type="button" title="Quick access" aria-label="Quick access" data-testid="button-quick-access" onClick={() => setDrawer('quick')}><Tag size={15} /></button>
           <button className="chrome-icon" type="button" title="Settings" aria-label="Settings" data-testid="button-settings" onClick={() => setDrawer('settings')}><Settings2 size={15} /></button>
           <button className="profile-trigger" type="button" title={signedIn ? 'Account and social' : 'Sign in or open social'} aria-label="Open account and social panel" data-testid="button-social-profile" onClick={() => setSocialOpen(true)}>
-            {signedIn && socialProfile.data?.avatarUrl ? <img src={socialProfile.data.avatarUrl} alt="" /> : signedIn ? <span className="profile-fallback">{(socialProfile.data?.displayName || session.data?.user?.name || session.data?.user?.email || '?').trim().split(/\s+/).slice(0, 2).map((part: string) => part[0]?.toUpperCase()).join('')}</span> : <UserRound size={15} />}
+            {signedIn && socialProfile.data?.avatarUrl ? <img src={socialProfile.data.avatarUrl} alt="" /> : signedIn ? <span className="profile-fallback">{(socialProfile.data?.displayName || user?.fullName || user?.primaryEmailAddress?.emailAddress || '?').trim().split(/\s+/).slice(0, 2).map((part: string) => part[0]?.toUpperCase()).join('')}</span> : <UserRound size={15} />}
           </button>
         </div>
         <nav className="bookmarks-bar" aria-label="Bookmarks">
@@ -530,38 +607,83 @@ function ProxyBrowser() {
           </>}
         </div>
       </aside>}
-      {socialOpen && <SocialPanel signedIn={signedIn} onClose={() => setSocialOpen(false)} onNavigate={(path) => { setSocialOpen(false); window.history.pushState(null, '', path); window.dispatchEvent(new PopStateEvent('popstate')); }} />}
+      {socialOpen && <SocialPanel signedIn={signedIn} onClose={() => setSocialOpen(false)} onNavigate={(path) => { setSocialOpen(false); setLocation(path); }} />}
     </div>
   );
 }
 
-function RoutedApp() {
-  const [path, setPath] = useState(window.location.pathname);
+function ClerkQueryClientCacheInvalidator() {
+  const { addListener } = useClerk();
+  const client = useQueryClient();
+  const prevUserIdRef = useRef<string | null | undefined>(undefined);
+
   useEffect(() => {
-    const syncPath = () => setPath(window.location.pathname);
-    window.addEventListener('popstate', syncPath);
-    return () => window.removeEventListener('popstate', syncPath);
-  }, []);
-  const navigate = (nextPath: string) => {
-    window.history.pushState(null, '', nextPath);
-    setPath(nextPath);
-  };
-  if (path === '/sign-in' || path === '/sign-up') {
-    return <AccountPage mode={path === '/sign-in' ? 'sign-in' : 'sign-up'} onNavigate={navigate} />;
-  }
-  return <ProxyBrowser />;
+    const unsubscribe = addListener(({ user }) => {
+      const userId = user?.id ?? null;
+      if (prevUserIdRef.current !== undefined && prevUserIdRef.current !== userId) {
+        client.clear();
+      }
+      prevUserIdRef.current = userId;
+    });
+    return unsubscribe;
+  }, [addListener, client]);
+
+  return null;
+}
+
+function ClerkProviderWithRoutes() {
+  const [, setLocation] = useLocation();
+  return (
+    <ClerkProvider
+      publishableKey={clerkPubKey}
+      proxyUrl={clerkProxyUrl}
+      appearance={clerkAppearance}
+      signInUrl={`${basePath}/sign-in`}
+      signUpUrl={`${basePath}/sign-up`}
+      localization={{
+        signIn: {
+          start: {
+            title: 'Welcome back',
+            subtitle: 'Sign in to access your account',
+          },
+        },
+        signUp: {
+          start: {
+            title: 'Create your account',
+            subtitle: 'Set up a profile to find friends and start private conversations.',
+          },
+        },
+      }}
+      routerPush={(to) => setLocation(stripBase(to))}
+      routerReplace={(to) => setLocation(stripBase(to), { replace: true })}
+    >
+      <QueryClientProvider client={queryClient}>
+        <ClerkQueryClientCacheInvalidator />
+        <TooltipProvider>
+          <ErrorBoundary resetKey="/">
+            <Switch>
+              <Route path="/sign-in/*?">
+                <AccountPage mode="sign-in" onNavigate={setLocation} />
+              </Route>
+              <Route path="/sign-up/*?">
+                <AccountPage mode="sign-up" onNavigate={setLocation} />
+              </Route>
+              <Route path="/" component={ProxyBrowser} />
+              <Route component={ProxyBrowser} />
+            </Switch>
+          </ErrorBoundary>
+          <Toaster />
+        </TooltipProvider>
+      </QueryClientProvider>
+    </ClerkProvider>
+  );
 }
 
 function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <ErrorBoundary resetKey="/">
-          <RoutedApp />
-        </ErrorBoundary>
-        <Toaster />
-      </TooltipProvider>
-    </QueryClientProvider>
+    <WouterRouter base={basePath}>
+      <ClerkProviderWithRoutes />
+    </WouterRouter>
   );
 }
 
