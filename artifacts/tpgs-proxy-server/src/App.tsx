@@ -156,6 +156,11 @@ const BOOKMARK_KEY = 'wpv_bookmarks_v2';
 const ENGINE_KEY = 'wpv_search_engine_v2';
 const ACCENT_KEY = 'wpv_accent_v2';
 
+function loadSearchEngine(): string {
+  const saved = localStorage.getItem(ENGINE_KEY);
+  return SEARCH_ENGINES.find((engine) => engine.url === saved)?.url || SEARCH_ENGINES[0].url;
+}
+
 function loadBookmarks(): BookmarkEntry[] {
   try {
     const raw = localStorage.getItem(BOOKMARK_KEY) || localStorage.getItem('wpv_bookmarks') || '[]';
@@ -245,7 +250,7 @@ function ProxyBrowser() {
   const [activeTabId, setActiveTabId] = useState('1');
   const [address, setAddress] = useState('');
   const [bookmarks, setBookmarks] = useState<BookmarkEntry[]>(loadBookmarks);
-  const [searchEngine, setSearchEngine] = useState(() => localStorage.getItem(ENGINE_KEY) || SEARCH_ENGINES[0].url);
+  const [searchEngine, setSearchEngine] = useState(loadSearchEngine);
   const [accent, setAccent] = useState(() => localStorage.getItem(ACCENT_KEY) || '#00f58a');
   const [drawer, setDrawer] = useState<'settings' | 'quick' | null>(null);
   const [openFolder, setOpenFolder] = useState<string | null>(null);
@@ -346,7 +351,8 @@ function ProxyBrowser() {
     if (!input) return '';
     if (/^https?:\/\//i.test(input)) return input;
     if (/^[a-z\d](?:[a-z\d-]*[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]*[a-z\d])?)+(?:[/:?#].*)?$/i.test(input)) return `https://${input}`;
-    return `${searchEngine}${encodeURIComponent(input)}`;
+    const engineUrl = SEARCH_ENGINES.find((engine) => engine.url === searchEngine)?.url || SEARCH_ENGINES[0].url;
+    return `${engineUrl}${encodeURIComponent(input)}`;
   }, [searchEngine]);
 
   const navigateTab = useCallback((tabId: string, rawValue: string) => {
