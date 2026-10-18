@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
@@ -48,10 +49,31 @@ type ProxyFrame = {
 type ScramjetController = {
   createFrame: (element: HTMLIFrameElement, options: { plugins: unknown[] }) => ProxyFrame;
 };
+type ProxyDiagnosticInput = {
+  tabId: string;
+  site: string;
+  code: string;
+  destination: string;
+  message: string;
+};
+type ProxyDiagnostic = ProxyDiagnosticInput & {
+  key: string;
+  count: number;
+  lastSeen: number;
+};
+type DiagnosticFrame = {
+  hooks: { error: { request: unknown } };
+  fetchHandler: { hooks: { fetch: { preresponse: unknown } } };
+};
+type RuntimeManagedPlugin = {
+  install(frame: unknown): void;
+  tap(hook: unknown, callback: (context: unknown, props: unknown) => void): void;
+};
 type RuntimeUtils = {
   UrlWatcherPlugin: new (callback: (url: string) => void) => unknown;
   CatchEscapedLinksPlugin: new (callback: (url: URL) => URL) => unknown;
   HttpCachePlugin: new () => unknown;
+  ManagedPlugin: new (name: string, dependencies: string[]) => RuntimeManagedPlugin;
 };
 declare global {
   interface Window {
@@ -59,6 +81,73 @@ declare global {
     $scramjetUtils?: RuntimeUtils;
     scramjetBootstrapPromise?: Promise<ScramjetController>;
   }
+}
+
+function diagnosticHost(value: unknown): string {
+  try {
+    return new URL(String(value)).hostname.toLowerCase() || 'unknown host';
+  } catch {
+    return 'unknown host';
+  }
+}
+
+function createProxyDiagnosticsPlugin(
+  utils: RuntimeUtils,
+  tabId: string,
+  getPageHost: () => string,
+  report: (diagnostic: ProxyDiagnosticInput) => void,
+): unknown {
+  return new (class extends utils.ManagedPlugin {
+    constructor() {
+      super('tpgs-proxy-diagnostics', []);
+    }
+
+    install(frame: unknown): void {
+      super.install(frame);
+      const diagnosticFrame = frame as DiagnosticFrame;
+      const importantDestinations = new Set(['document', 'iframe', 'frame', 'script', 'empty']);
+
+      this.tap(diagnosticFrame.hooks.error.request, (context) => {
+        const requestContext = context as {
+          rawrequest?: { destination?: string };
+          error?: unknown;
+        };
+        const destination = requestContext.rawrequest?.destination || 'resource';
+        if (!importantDestinations.has(destination)) return;
+        const errorName = requestContext.error instanceof Error ? requestContext.error.name : '';
+        if (errorName === 'AbortError') return;
+
+        report({
+          tabId,
+          site: getPageHost(),
+          code: 'Request failed',
+          destination,
+          message: errorName === 'TypeError'
+            ? 'No HTTP response was received. This may be a site or proxy network failure.'
+            : 'The request ended before an HTTP response was received.',
+        });
+      });
+
+      this.tap(diagnosticFrame.fetchHandler.hooks.fetch.preresponse, (context, props) => {
+        const responseContext = context as {
+          parsed?: { destination?: string; url?: unknown };
+        };
+        const responseProps = props as { response?: { status?: number } };
+        const status = responseProps.response?.status;
+        const destination = responseContext.parsed?.destination || 'resource';
+        if (!Number.isInteger(status) || (status as number) < 400 || !importantDestinations.has(destination)) return;
+        const responseHost = diagnosticHost(responseContext.parsed?.url);
+
+        report({
+          tabId,
+          site: responseHost === 'unknown host' ? getPageHost() : responseHost,
+          code: `HTTP ${status}`,
+          destination,
+          message: `The upstream site returned HTTP ${status}.`,
+        });
+      });
+    }
+  })();
 }
 
 const queryClient = new QueryClient();
@@ -252,18 +341,32 @@ function ProxyBrowser() {
   const [bookmarks, setBookmarks] = useState<BookmarkEntry[]>(loadBookmarks);
   const [searchEngine, setSearchEngine] = useState(loadSearchEngine);
   const [accent, setAccent] = useState(() => localStorage.getItem(ACCENT_KEY) || '#00f58a');
-  const [drawer, setDrawer] = useState<'settings' | 'quick' | null>(null);
+  const [drawer, setDrawer] = useState<'settings' | 'quick' | 'diagnostics' | null>(null);
   const [openFolder, setOpenFolder] = useState<string | null>(null);
   const [controller, setController] = useState<ScramjetController | null>(null);
   const [frameError, setFrameError] = useState('');
   const [bootstrapError, setBootstrapError] = useState('');
   const [bootstrapState, setBootstrapState] = useState<'pending' | 'ready' | 'error'>('pending');
   const [socialOpen, setSocialOpen] = useState(false);
+  const [proxyDiagnostics, setProxyDiagnostics] = useState<ProxyDiagnostic[]>([]);
   const iframeRefs = useRef<Record<string, HTMLIFrameElement | null>>({});
   const frames = useRef<Record<string, ProxyFrame>>({});
   const chatgptUndefinedRecovery = useRef<Record<string, boolean>>({});
   const nextTabId = useRef(2);
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
+  const recordProxyDiagnostic = useCallback((diagnostic: ProxyDiagnosticInput) => {
+    const key = `${diagnostic.tabId}|${diagnostic.site}|${diagnostic.code}|${diagnostic.destination}`;
+    setProxyDiagnostics((previous) => {
+      const existing = previous.find((item) => item.key === key);
+      const next: ProxyDiagnostic = {
+        ...diagnostic,
+        key,
+        count: (existing?.count || 0) + 1,
+        lastSeen: Date.now(),
+      };
+      return [next, ...previous.filter((item) => item.key !== key)].slice(0, 12);
+    });
+  }, []);
 
   const apiRuntimeState: ProxyStatus['status'] = useMemo(() => {
     if (healthQuery.isError || proxyQuery.isError) return 'error';
@@ -326,7 +429,10 @@ function ProxyBrowser() {
       const element = iframeRefs.current[tab.id];
       if (!element || frames.current[tab.id]) return;
       try {
+        let currentPageHost = diagnosticHost(tab.url);
         const watcher = new utils.UrlWatcherPlugin((url) => {
+          const observedHost = diagnosticHost(url);
+          if (observedHost !== 'unknown host') currentPageHost = observedHost;
           let targetUrl: URL | null = null;
           try {
             targetUrl = new URL(url);
@@ -338,6 +444,13 @@ function ProxyBrowser() {
           if (isChatGptUndefined && !chatgptUndefinedRecovery.current[tab.id]) {
             chatgptUndefinedRecovery.current[tab.id] = true;
             const homeUrl = 'https://chatgpt.com/';
+            recordProxyDiagnostic({
+              tabId: tab.id,
+              site: 'chatgpt.com',
+              code: 'Invalid redirect',
+              destination: 'document',
+              message: 'The site navigated to /undefined; the proxy tried its home page once.',
+            });
             setFrameError('');
             setTabs((previous) => previous.map((item) => item.id === tab.id
               ? { ...item, url: homeUrl, title: 'chatgpt.com', home: false }
@@ -358,17 +471,42 @@ function ProxyBrowser() {
           }
           if (isChatGptUndefined) {
             setFrameError('ChatGPT returned to /undefined after one recovery attempt. Its sign-in flow may be blocked in this proxy.');
+            recordProxyDiagnostic({
+              tabId: tab.id,
+              site: 'chatgpt.com',
+              code: 'Repeated invalid redirect',
+              destination: 'document',
+              message: 'The site returned to /undefined after the one-time recovery.',
+            });
           } else {
             setFrameError((current) => current.startsWith('ChatGPT returned to /undefined') ? '' : current);
           }
           const title = domainOf(url) || 'Web page';
           setTabs((previous) => previous.map((item) => item.id === tab.id ? { ...item, url, title } : item));
+          window.setTimeout(() => {
+            try {
+              const document = element.contentDocument;
+              const challengeText = `${document?.title || ''}\n${document?.body?.innerText?.slice(0, 1600) || ''}`.toLowerCase();
+              if (/just a moment|performing security verification|verify (that )?you are human|checking your browser/.test(challengeText)) {
+                recordProxyDiagnostic({
+                  tabId: tab.id,
+                  site: currentPageHost,
+                  code: 'Site security challenge',
+                  destination: 'document',
+                  message: 'The site is asking for a security verification; the proxy does not bypass it.',
+                });
+              }
+            } catch {
+              // Cross-origin or not-yet-loaded documents cannot be inspected.
+            }
+          }, 1800);
         });
         const escapedLinks = new utils.CatchEscapedLinksPlugin(
           (url) => new URL(`/?goto=${encodeURIComponent(url.href)}`, window.location.origin),
         );
+        const diagnostics = createProxyDiagnosticsPlugin(utils, tab.id, () => currentPageHost, recordProxyDiagnostic);
         const frame = controller.createFrame(element, {
-          plugins: [new utils.HttpCachePlugin(), watcher, escapedLinks],
+          plugins: [new utils.HttpCachePlugin(), watcher, escapedLinks, diagnostics],
         });
         frames.current[tab.id] = frame;
         if (tab.pendingUrl) {
@@ -379,7 +517,7 @@ function ProxyBrowser() {
         setFrameError(error instanceof Error ? error.message : String(error));
       }
     });
-  }, [controller, tabs]);
+  }, [controller, tabs, recordProxyDiagnostic]);
 
   const normalizeInput = useCallback((value: string) => {
     const input = value.trim();
@@ -551,6 +689,10 @@ function ProxyBrowser() {
             <button className="chrome-icon address-go" type="submit" title="Go" aria-label="Go" data-testid="button-address-go"><ArrowRight size={13} /></button>
           </form>
           <button className="chrome-icon" type="button" title="Quick access" aria-label="Quick access" data-testid="button-quick-access" onClick={() => setDrawer('quick')}><Tag size={15} /></button>
+          <button className={`chrome-icon diagnostics-trigger${proxyDiagnostics.length ? ' has-diagnostics' : ''}`} type="button" title="Proxy diagnostics" aria-label={`Open proxy diagnostics${proxyDiagnostics.length ? `, ${proxyDiagnostics.length} recent issues` : ''}`} data-testid="button-diagnostics" onClick={() => setDrawer('diagnostics')}>
+            <Activity size={15} />
+            {proxyDiagnostics.length > 0 && <span className="diagnostics-badge">{proxyDiagnostics.length > 9 ? '9+' : proxyDiagnostics.length}</span>}
+          </button>
           <button className="chrome-icon" type="button" title="Settings" aria-label="Settings" data-testid="button-settings" onClick={() => setDrawer('settings')}><Settings2 size={15} /></button>
           <button className={`profile-trigger${signedIn && socialProfile.data?.avatarUrl ? ' has-avatar' : ''}`} type="button" title={signedIn ? 'Account and social' : 'Sign in or open social'} aria-label="Open account and social panel" data-testid="button-social-profile" onClick={() => setSocialOpen(true)}>
             {signedIn && socialProfile.data?.avatarUrl ? <img src={socialProfile.data.avatarUrl} alt="" /> : <UserRound size={15} />}
@@ -629,11 +771,29 @@ function ProxyBrowser() {
         </div>
       )}
 
-      {drawer && <aside className="drawer" aria-label={drawer === 'settings' ? 'Settings' : 'Quick access'} data-testid={`panel-${drawer}`}>
+      {drawer && <aside className="drawer" aria-label={drawer === 'settings' ? 'Settings' : drawer === 'quick' ? 'Quick access' : 'Proxy diagnostics'} data-testid={`panel-${drawer}`}>
         <button className="drawer-overlay" type="button" aria-label="Close panel" data-testid="button-close-drawer-overlay" onClick={() => setDrawer(null)} />
         <div className="drawer-content">
-          <div className="drawer-header"><h2>{drawer === 'settings' ? 'Settings' : 'Quick Access'}</h2><button className="chrome-icon" type="button" aria-label="Close panel" data-testid="button-close-drawer" onClick={() => setDrawer(null)}><X size={17} /></button></div>
-          {drawer === 'settings' ? <>
+          <div className="drawer-header"><h2>{drawer === 'settings' ? 'Settings' : drawer === 'quick' ? 'Quick Access' : 'Proxy Diagnostics'}</h2><button className="chrome-icon" type="button" aria-label="Close panel" data-testid="button-close-drawer" onClick={() => setDrawer(null)}><X size={17} /></button></div>
+          {drawer === 'diagnostics' ? <>
+            <p className="panel-copy">Recent request failures and upstream HTTP errors. Only the site host, error type, and request type are shown; paths and query strings are not recorded.</p>
+            {proxyDiagnostics.length === 0 ? (
+              <div className="extension-note" data-testid="text-diagnostics-empty">
+                No request errors have been captured. Security or anti-bot pages that return HTTP 200 may not appear here; detection is best-effort.
+              </div>
+            ) : (
+              <div className="diagnostic-list" data-testid="list-proxy-diagnostics">
+                {proxyDiagnostics.map((item, index) => (
+                  <article className="diagnostic-item" key={item.key} data-testid={`item-proxy-diagnostic-${index}`}>
+                    <div className="diagnostic-heading"><strong>{item.site}</strong><span>{item.code}</span></div>
+                    <p>{item.message}</p>
+                    <small>Tab {item.tabId} · {item.destination} · {new Date(item.lastSeen).toLocaleTimeString()} · {item.count}×</small>
+                  </article>
+                ))}
+              </div>
+            )}
+            <button className="panel-link" type="button" data-testid="button-clear-diagnostics" disabled={proxyDiagnostics.length === 0} onClick={() => setProxyDiagnostics([])}>Clear diagnostics</button>
+          </> : drawer === 'settings' ? <>
             <section className="settings-section">
               <h3>Search Engine</h3>
               <div className="engine-list">{SEARCH_ENGINES.map((engine) => <button key={engine.url} className={`engine-option${searchEngine === engine.url ? ' active' : ''}`} type="button" data-testid={`button-search-engine-${engine.label.toLowerCase()}`} onClick={() => setSearchEngine(engine.url)}>{engine.label}</button>)}</div>

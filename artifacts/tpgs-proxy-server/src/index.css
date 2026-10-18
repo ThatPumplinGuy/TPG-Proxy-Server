@@ -152,7 +152,18 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .panel-copy { margin:16px 0; }
 .panel-link { display:block; width:100%; margin-bottom:8px; padding:11px 12px; border:1px solid var(--line); border-radius:9px; background:#191e2b; text-align:left; cursor:pointer; font-size:12px; }
 .panel-link:hover { border-color:color-mix(in srgb, var(--accent-color) 25%, transparent); }
+.panel-link:disabled { opacity:.45; cursor:not-allowed; }
 .extension-note { margin-top:18px; padding:10px; border:1px solid var(--line); border-radius:8px; }
+.diagnostics-trigger { position:relative; }
+.diagnostics-trigger.has-diagnostics { color:var(--accent-color); }
+.diagnostics-badge { position:absolute; top:-3px; right:-3px; min-width:13px; height:13px; padding:0 3px; border-radius:8px; background:var(--accent-color); color:#07110c; font-size:9px; font-weight:800; line-height:13px; text-align:center; }
+.diagnostic-list { display:flex; flex-direction:column; gap:8px; max-height:calc(100vh - 260px); margin:12px 0; overflow:auto; }
+.diagnostic-item { padding:10px; border:1px solid var(--line); border-radius:9px; background:#191e2b; }
+.diagnostic-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; }
+.diagnostic-heading strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.diagnostic-heading span { color:#ffc0c0; font-size:10px; font-weight:700; white-space:nowrap; }
+.diagnostic-item p { margin:6px 0; color:var(--muted); font-size:11px; line-height:1.45; }
+.diagnostic-item small { color:var(--muted); font-size:10px; line-height:1.4; }
 .runtime-banner { position:fixed; z-index:15; left:50%; bottom:18px; transform:translateX(-50%); display:flex; align-items:center; gap:8px; max-width:calc(100vw - 28px); padding:9px 13px; border:1px solid rgba(255,130,130,.25); border-radius:10px; background:#211a20; color:#ffc0c0; box-shadow:0 8px 26px rgba(0,0,0,.25); font-size:12px; }
 .runtime-banner[data-state="starting"] { border-color:rgba(232,189,104,.22); background:#211f19; color:#e8c982; }
 .runtime-banner strong { white-space:nowrap; }
