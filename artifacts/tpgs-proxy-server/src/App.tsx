@@ -261,6 +261,7 @@ function ProxyBrowser() {
   const [socialOpen, setSocialOpen] = useState(false);
   const iframeRefs = useRef<Record<string, HTMLIFrameElement | null>>({});
   const frames = useRef<Record<string, ProxyFrame>>({});
+  const chatgptUndefinedRecovery = useRef<Record<string, boolean>>({});
   const nextTabId = useRef(2);
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
 
@@ -326,6 +327,40 @@ function ProxyBrowser() {
       if (!element || frames.current[tab.id]) return;
       try {
         const watcher = new utils.UrlWatcherPlugin((url) => {
+          let targetUrl: URL | null = null;
+          try {
+            targetUrl = new URL(url);
+          } catch {
+            // Keep reporting the URL even if the site exposes a malformed value.
+          }
+          const isChatGptUndefined = targetUrl?.hostname.toLowerCase() === 'chatgpt.com'
+            && targetUrl.pathname.replace(/\/+$/, '') === '/undefined';
+          if (isChatGptUndefined && !chatgptUndefinedRecovery.current[tab.id]) {
+            chatgptUndefinedRecovery.current[tab.id] = true;
+            const homeUrl = 'https://chatgpt.com/';
+            setFrameError('');
+            setTabs((previous) => previous.map((item) => item.id === tab.id
+              ? { ...item, url: homeUrl, title: 'chatgpt.com', home: false }
+              : item));
+            queueMicrotask(() => {
+              const currentFrame = frames.current[tab.id];
+              if (!currentFrame) return;
+              try {
+                const result = currentFrame.go(homeUrl);
+                if (result instanceof Promise) {
+                  void result.catch((error: unknown) => setFrameError(error instanceof Error ? error.message : String(error)));
+                }
+              } catch (error) {
+                setFrameError(error instanceof Error ? error.message : String(error));
+              }
+            });
+            return;
+          }
+          if (isChatGptUndefined) {
+            setFrameError('ChatGPT returned to /undefined after one recovery attempt. Its sign-in flow may be blocked in this proxy.');
+          } else {
+            setFrameError((current) => current.startsWith('ChatGPT returned to /undefined') ? '' : current);
+          }
           const title = domainOf(url) || 'Web page';
           setTabs((previous) => previous.map((item) => item.id === tab.id ? { ...item, url, title } : item));
         });
@@ -358,6 +393,7 @@ function ProxyBrowser() {
   const navigateTab = useCallback((tabId: string, rawValue: string) => {
     const url = normalizeInput(rawValue);
     if (!url) return;
+    delete chatgptUndefinedRecovery.current[tabId];
     const title = domainOf(url) || 'Loading…';
     setFrameError('');
     setTabs((previous) => previous.map((tab) => tab.id === tabId
@@ -388,12 +424,14 @@ function ProxyBrowser() {
     const remaining = tabs.filter((tab) => tab.id !== id);
     delete frames.current[id];
     delete iframeRefs.current[id];
+    delete chatgptUndefinedRecovery.current[id];
     setTabs(remaining);
     if (activeTabId === id) setActiveTabId(remaining[Math.max(0, index - 1)].id);
   }, [activeTabId, tabs]);
 
   const showHome = useCallback(() => {
     if (!activeTab) return;
+    delete chatgptUndefinedRecovery.current[activeTab.id];
     frames.current[activeTab.id]?.go('about:blank');
     setTabs((previous) => previous.map((tab) => tab.id === activeTab.id ? { ...tab, title: 'New Tab', url: '', pendingUrl: '', home: true } : tab));
     setAddress('');
@@ -488,11 +526,23 @@ function ProxyBrowser() {
         <div className="address-row">
           <div className="nav-controls">
             <button className="chrome-icon" type="button" title="Back" aria-label="Back" data-testid="button-back" disabled={!frames.current[activeTab?.id || '']}
-              onClick={() => activeTab && frames.current[activeTab.id]?.back()}><ArrowLeft size={15} /></button>
+              onClick={() => {
+                if (!activeTab) return;
+                delete chatgptUndefinedRecovery.current[activeTab.id];
+                frames.current[activeTab.id]?.back();
+              }}><ArrowLeft size={15} /></button>
             <button className="chrome-icon" type="button" title="Forward" aria-label="Forward" data-testid="button-forward" disabled={!frames.current[activeTab?.id || '']}
-              onClick={() => activeTab && frames.current[activeTab.id]?.forward()}><ArrowRight size={15} /></button>
+              onClick={() => {
+                if (!activeTab) return;
+                delete chatgptUndefinedRecovery.current[activeTab.id];
+                frames.current[activeTab.id]?.forward();
+              }}><ArrowRight size={15} /></button>
             <button className="chrome-icon" type="button" title="Reload" aria-label="Reload" data-testid="button-reload" disabled={!frames.current[activeTab?.id || '']}
-              onClick={() => activeTab && frames.current[activeTab.id]?.reload()}><RefreshCw size={14} /></button>
+              onClick={() => {
+                if (!activeTab) return;
+                delete chatgptUndefinedRecovery.current[activeTab.id];
+                frames.current[activeTab.id]?.reload();
+              }}><RefreshCw size={14} /></button>
           </div>
           <form className="address-form" autoComplete="off" onSubmit={(event) => { event.preventDefault(); if (activeTab) navigateTab(activeTab.id, address); }}>
             <span className={`address-status${activeTab?.url ? ' has-url' : ''}`} aria-hidden="true" />
