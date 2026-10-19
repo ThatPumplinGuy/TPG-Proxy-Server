@@ -67,13 +67,17 @@ type DiagnosticFrame = {
 };
 type RuntimeManagedPlugin = {
   install(frame: unknown): void;
-  tap(hook: unknown, callback: (context: unknown, props: unknown) => void): void;
+  tap(hook: unknown, callback: (context: unknown, props: unknown) => void, options?: { after?: string[] }): void;
+};
+type RuntimeEventHandler = RuntimeManagedPlugin & {
+  addEventListener(target: EventTarget, eventName: string, listener: (event: MouseEvent) => void): void;
 };
 type RuntimeUtils = {
   UrlWatcherPlugin: new (callback: (url: string) => void) => unknown;
   CatchEscapedLinksPlugin: new (callback: (url: URL) => URL) => unknown;
   HttpCachePlugin: new () => unknown;
   ManagedPlugin: new (name: string, dependencies: string[]) => RuntimeManagedPlugin;
+  EventHandlerPlugin: new (options?: { events?: string[] }) => RuntimeEventHandler;
 };
 declare global {
   interface Window {
@@ -89,6 +93,125 @@ function diagnosticHost(value: unknown): string {
   } catch {
     return 'unknown host';
   }
+}
+
+function resolveProxyNavigationUrl(value: unknown, base: string): string | null {
+  if (value === null || value === undefined || String(value).trim() === '') return null;
+  if (String(value).trim().toLowerCase() === 'about:blank') return '';
+  try {
+    const url = new URL(String(value), base);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function displayRequestDestination(destination: string): string {
+  if (destination === 'document') return 'page';
+  if (destination === 'iframe' || destination === 'frame') return 'embedded page';
+  if (destination === 'empty') return 'fetch/XHR';
+  return destination;
+}
+
+function createProxyNewTabPlugin(
+  utils: RuntimeUtils,
+  getPageUrl: () => string,
+  onNewTab: (url: string) => void,
+): unknown {
+  return new (class extends utils.ManagedPlugin {
+    constructor() {
+      super('tpgs-in-app-new-tabs', ['event-handler']);
+    }
+
+    install(frame: unknown): void {
+      super.install(frame);
+      const proxyFrame = frame as {
+        hooks: { init: { post: unknown } };
+        plugins: Array<{ name: string }>;
+      };
+
+      this.tap(proxyFrame.hooks.init.post, (context) => {
+        const frameWindow = (context as { window: Window }).window;
+        const eventHandler = proxyFrame.plugins.find((plugin) => plugin.name === 'event-handler') as RuntimeEventHandler | undefined;
+        if (!eventHandler) return;
+        const attachedLinks = new WeakSet<HTMLAnchorElement>();
+        const specialTargets = new Set(['_self', '_top', '_parent', '_unfencedtop']);
+
+        const attachLink = (anchor: HTMLAnchorElement) => {
+          if (attachedLinks.has(anchor)) return;
+          attachedLinks.add(anchor);
+          const handleActivation = (event: MouseEvent) => {
+            if (anchor.hasAttribute('download') || event.altKey) return;
+            if (event.type === 'click' && event.button !== 0) return;
+            if (event.type === 'auxclick' && event.button !== 1) return;
+            const target = anchor.target.trim().toLowerCase();
+            const opensNewContext = target === '_blank'
+              || (Boolean(target) && !specialTargets.has(target))
+              || event.ctrlKey
+              || event.metaKey
+              || event.shiftKey
+              || event.button === 1;
+            if (!opensNewContext) return;
+
+            const destination = resolveProxyNavigationUrl(anchor.href, getPageUrl());
+            if (destination === null) return;
+            event.preventDefault();
+            event.stopPropagation();
+            event.stopImmediatePropagation();
+            onNewTab(destination);
+          };
+
+          eventHandler.addEventListener(anchor, 'click', handleActivation);
+          eventHandler.addEventListener(anchor, 'auxclick', handleActivation);
+        };
+
+        const attachTree = (node: Node) => {
+          if (node.nodeType !== Node.ELEMENT_NODE) return;
+          const element = node as Element;
+          if (element.tagName.toLowerCase() === 'a') attachLink(element as HTMLAnchorElement);
+          element.querySelectorAll('a').forEach((anchor) => attachLink(anchor));
+        };
+
+        frameWindow.document.querySelectorAll('a').forEach((anchor) => attachLink(anchor));
+        const observer = new MutationObserver((mutations: MutationRecord[]) => {
+          mutations.forEach((mutation) => mutation.addedNodes.forEach(attachTree));
+        });
+        observer.observe(frameWindow.document, { childList: true, subtree: true });
+
+        const originalOpen = frameWindow.open.bind(frameWindow);
+        const wrappedOpen = ((url?: string | URL, target?: string, features?: string) => {
+          const targetName = (target || '').trim().toLowerCase();
+          const opensNewContext = !targetName
+            || targetName === '_blank'
+            || (!specialTargets.has(targetName) && targetName !== frameWindow.name.toLowerCase());
+          if (!opensNewContext) return originalOpen(url, target, features);
+
+          if (url === undefined || url === null || String(url).trim() === '') {
+            onNewTab('');
+            return null;
+          }
+          const destination = resolveProxyNavigationUrl(url, getPageUrl());
+          if (destination === null) return originalOpen(url, target, features);
+          onNewTab(destination);
+          return null;
+        }) as typeof frameWindow.open;
+
+        try {
+          Object.defineProperty(frameWindow, 'open', {
+            configurable: true,
+            writable: true,
+            value: wrappedOpen,
+          });
+        } catch {
+          try {
+            frameWindow.open = wrappedOpen;
+          } catch {
+            // The browser may expose window.open as a non-configurable property.
+          }
+        }
+      }, { after: ['event-handler'] });
+    }
+  })();
 }
 
 function createProxyDiagnosticsPlugin(
@@ -121,7 +244,7 @@ function createProxyDiagnosticsPlugin(
           tabId,
           site: getPageHost(),
           code: 'Request failed',
-          destination,
+          destination: displayRequestDestination(destination),
           message: errorName === 'TypeError'
             ? 'No HTTP response was received. This may be a site or proxy network failure.'
             : 'The request ended before an HTTP response was received.',
@@ -142,8 +265,10 @@ function createProxyDiagnosticsPlugin(
           tabId,
           site: responseHost === 'unknown host' ? getPageHost() : responseHost,
           code: `HTTP ${status}`,
-          destination,
-          message: `The upstream site returned HTTP ${status}.`,
+          destination: displayRequestDestination(destination),
+          message: status === 401
+            ? 'This resource was rejected as unauthenticated. The main page may still work without signing in.'
+            : `The upstream site returned HTTP ${status}.`,
         });
       });
     }
@@ -367,6 +492,27 @@ function ProxyBrowser() {
       return [next, ...previous.filter((item) => item.key !== key)].slice(0, 12);
     });
   }, []);
+  const openProxyTabFromSite = useCallback((rawUrl: string) => {
+    const id = String(nextTabId.current++);
+    const url = resolveProxyNavigationUrl(rawUrl, window.location.href);
+    if (!url) {
+      setTabs((previous) => [...previous, { id, title: 'New Tab', url: '', pendingUrl: '', home: true }]);
+      setActiveTabId(id);
+      setAddress('');
+      return;
+    }
+
+    setFrameError('');
+    setTabs((previous) => [...previous, {
+      id,
+      title: domainOf(url) || 'Loading…',
+      url,
+      pendingUrl: url,
+      home: false,
+    }]);
+    setActiveTabId(id);
+    setAddress(url);
+  }, []);
 
   const apiRuntimeState: ProxyStatus['status'] = useMemo(() => {
     if (healthQuery.isError || proxyQuery.isError) return 'error';
@@ -429,6 +575,7 @@ function ProxyBrowser() {
       const element = iframeRefs.current[tab.id];
       if (!element || frames.current[tab.id]) return;
       try {
+        let currentPageUrl = tab.url;
         let currentPageHost = diagnosticHost(tab.url);
         const watcher = new utils.UrlWatcherPlugin((url) => {
           const observedHost = diagnosticHost(url);
@@ -438,6 +585,9 @@ function ProxyBrowser() {
             targetUrl = new URL(url);
           } catch {
             // Keep reporting the URL even if the site exposes a malformed value.
+          }
+          if (targetUrl && (targetUrl.protocol === 'http:' || targetUrl.protocol === 'https:')) {
+            currentPageUrl = targetUrl.href;
           }
           const isChatGptUndefined = targetUrl?.hostname.toLowerCase() === 'chatgpt.com'
             && targetUrl.pathname.replace(/\/+$/, '') === '/undefined';
@@ -504,9 +654,11 @@ function ProxyBrowser() {
         const escapedLinks = new utils.CatchEscapedLinksPlugin(
           (url) => new URL(`/?goto=${encodeURIComponent(url.href)}`, window.location.origin),
         );
+        const eventHandler = new utils.EventHandlerPlugin({ events: ['click', 'auxclick'] });
+        const inAppNewTabs = createProxyNewTabPlugin(utils, () => currentPageUrl, openProxyTabFromSite);
         const diagnostics = createProxyDiagnosticsPlugin(utils, tab.id, () => currentPageHost, recordProxyDiagnostic);
         const frame = controller.createFrame(element, {
-          plugins: [new utils.HttpCachePlugin(), watcher, escapedLinks, diagnostics],
+          plugins: [new utils.HttpCachePlugin(), watcher, escapedLinks, eventHandler, inAppNewTabs, diagnostics],
         });
         frames.current[tab.id] = frame;
         if (tab.pendingUrl) {
@@ -517,7 +669,7 @@ function ProxyBrowser() {
         setFrameError(error instanceof Error ? error.message : String(error));
       }
     });
-  }, [controller, tabs, recordProxyDiagnostic]);
+  }, [controller, tabs, openProxyTabFromSite, recordProxyDiagnostic]);
 
   const normalizeInput = useCallback((value: string) => {
     const input = value.trim();
