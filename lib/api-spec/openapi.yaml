@@ -408,6 +408,113 @@ paths:
                   $ref: "#/components/schemas/Conversation"
         "401":
           description: Sign in required
+  /social/group-conversations:
+    get:
+      operationId: listGroupConversations
+      tags: [social]
+      summary: List group conversations for the signed-in user
+      responses:
+        "200":
+          description: Group conversations
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/GroupConversation"
+        "401":
+          description: Sign in required
+    post:
+      operationId: createGroupConversation
+      tags: [social]
+      summary: Create a group conversation with friends
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GroupConversationInput"
+      responses:
+        "201":
+          description: Group conversation created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupConversation"
+        "400":
+          description: Invalid group or participants
+        "401":
+          description: Sign in required
+  /social/group-conversations/{conversationId}/messages:
+    get:
+      operationId: getGroupConversationMessages
+      tags: [social]
+      summary: Get messages in a group conversation
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: after
+          in: query
+          required: false
+          description: Return only messages newer than this timestamp
+          schema:
+            type: string
+            format: date-time
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: Group messages in chronological order
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/GroupMessage"
+        "401":
+          description: Sign in required
+        "404":
+          description: Group conversation not found
+    post:
+      operationId: sendGroupConversationMessage
+      tags: [social]
+      summary: Send a message to a group conversation
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MessageInput"
+      responses:
+        "201":
+          description: Group message sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupMessage"
+        "400":
+          description: Invalid message
+        "401":
+          description: Sign in required
+        "404":
+          description: Group conversation not found
   /social/conversations/{conversationId}/messages:
     get:
       operationId: getConversationMessages
@@ -748,6 +855,9 @@ components:
     MessagePreview:
       type: object
       properties:
+        id:
+          type: string
+          format: uuid
         content:
           type: string
         createdAt:
@@ -756,7 +866,77 @@ components:
         senderId:
           type: string
           format: uuid
-      required: [content, createdAt, senderId]
+      required: [id, content, createdAt, senderId]
+    GroupConversation:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/PublicSocialProfile"
+        latestMessage:
+          oneOf:
+            - $ref: "#/components/schemas/GroupMessagePreview"
+            - type: "null"
+        unreadCount:
+          type: integer
+          minimum: 0
+        updatedAt:
+          type: string
+          format: date-time
+      required: [id, name, members, latestMessage, unreadCount, updatedAt]
+    GroupConversationInput:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 80
+        memberIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          minItems: 1
+          maxItems: 19
+          uniqueItems: true
+      required: [name, memberIds]
+    GroupMessagePreview:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        content:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        sender:
+          $ref: "#/components/schemas/PublicSocialProfile"
+      required: [id, content, createdAt, sender]
+    GroupMessage:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        sender:
+          $ref: "#/components/schemas/PublicSocialProfile"
+        content:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, conversationId, sender, content, createdAt]
     DirectMessage:
       type: object
       properties:

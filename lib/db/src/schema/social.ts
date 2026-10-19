@@ -130,3 +130,71 @@ export const directMessagesTable = pgTable(
     ),
   ],
 );
+
+export const groupConversationsTable = pgTable(
+  "group_conversations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: varchar("name", { length: 80 }).notNull(),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => socialProfilesTable.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [index("group_conversations_updated_idx").on(table.updatedAt)],
+);
+
+export const groupConversationMembersTable = pgTable(
+  "group_conversation_members",
+  {
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => groupConversationsTable.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => socialProfilesTable.id, { onDelete: "cascade" }),
+    joinedAt: timestamp("joined_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    lastReadAt: timestamp("last_read_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("group_conversation_members_pair_unique").on(
+      table.conversationId,
+      table.userId,
+    ),
+    index("group_conversation_members_user_idx").on(table.userId),
+  ],
+);
+
+export const groupMessagesTable = pgTable(
+  "group_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => groupConversationsTable.id, { onDelete: "cascade" }),
+    senderId: uuid("sender_id")
+      .notNull()
+      .references(() => socialProfilesTable.id, { onDelete: "cascade" }),
+    content: text("content").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("group_messages_conversation_created_idx").on(
+      table.conversationId,
+      table.createdAt,
+    ),
+    check(
+      "group_messages_content_length_check",
+      sql`char_length(${table.content}) BETWEEN 1 AND 3000`,
+    ),
+  ],
+);

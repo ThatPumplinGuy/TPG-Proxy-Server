@@ -242,6 +242,7 @@ export interface FriendRequest {
 }
 
 export interface MessagePreview {
+  id: string;
   content: string;
   createdAt: string;
   senderId: string;
@@ -254,6 +255,44 @@ export interface Conversation {
   /** @minimum 0 */
   unreadCount: number;
   updatedAt: string;
+}
+
+export interface GroupMessagePreview {
+  id: string;
+  content: string;
+  createdAt: string;
+  sender: PublicSocialProfile;
+}
+
+export interface GroupConversation {
+  id: string;
+  name: string;
+  members: PublicSocialProfile[];
+  latestMessage: GroupMessagePreview | null;
+  /** @minimum 0 */
+  unreadCount: number;
+  updatedAt: string;
+}
+
+export interface GroupConversationInput {
+  /**
+     * @minLength 2
+     * @maxLength 80
+     */
+  name: string;
+  /**
+     * @minItems 1
+     * @maxItems 19
+     */
+  memberIds: string[];
+}
+
+export interface GroupMessage {
+  id: string;
+  conversationId: string;
+  sender: PublicSocialProfile;
+  content: string;
+  createdAt: string;
 }
 
 export interface DirectMessage {
@@ -297,6 +336,18 @@ export const ListFriendRequestsDirection = {
   incoming: 'incoming',
   outgoing: 'outgoing',
 } as const;
+
+export type GetGroupConversationMessagesParams = {
+/**
+ * Return only messages newer than this timestamp
+ */
+after?: string;
+/**
+ * @minimum 1
+ * @maximum 100
+ */
+limit?: number;
+};
 
 export type GetConversationMessagesParams = {
 /**

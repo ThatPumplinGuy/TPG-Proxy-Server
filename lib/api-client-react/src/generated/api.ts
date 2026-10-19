@@ -28,6 +28,10 @@ import type {
   FriendRequestDecision,
   FriendRequestInput,
   GetConversationMessagesParams,
+  GetGroupConversationMessagesParams,
+  GroupConversation,
+  GroupConversationInput,
+  GroupMessage,
   HealthStatus,
   HostedImage,
   HostedImageInput,
@@ -1618,6 +1622,349 @@ export function useListConversations<TData = Awaited<ReturnType<typeof listConve
 
 
 
+
+export const getListGroupConversationsUrl = () => {
+
+
+
+
+  return `/api/social/group-conversations`
+}
+
+/**
+ * @summary List group conversations for the signed-in user
+ */
+export const listGroupConversations = async ( options?: Parameters<typeof customFetch>[1]): Promise<GroupConversation[]> => {
+
+  return customFetch<GroupConversation[]>(getListGroupConversationsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListGroupConversationsQueryKey = () => {
+    return [
+    `/api/social/group-conversations`
+    ] as const;
+    }
+
+
+export const getListGroupConversationsQueryOptions = <TData = Awaited<ReturnType<typeof listGroupConversations>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listGroupConversations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListGroupConversationsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listGroupConversations>>> = ({ signal }) => listGroupConversations({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listGroupConversations>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListGroupConversationsQueryResult = NonNullable<Awaited<ReturnType<typeof listGroupConversations>>>
+export type ListGroupConversationsQueryError = ErrorType<void>
+
+
+/**
+ * @summary List group conversations for the signed-in user
+ */
+
+export function useListGroupConversations<TData = Awaited<ReturnType<typeof listGroupConversations>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listGroupConversations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListGroupConversationsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateGroupConversationUrl = () => {
+
+
+
+
+  return `/api/social/group-conversations`
+}
+
+/**
+ * @summary Create a group conversation with friends
+ */
+export const createGroupConversation = async (groupConversationInput: GroupConversationInput, options?: Parameters<typeof customFetch>[1]): Promise<GroupConversation> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<GroupConversation>(getCreateGroupConversationUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(groupConversationInput)
+  }
+);}
+
+
+
+
+
+export const getCreateGroupConversationMutationKey = () => ['createGroupConversation'] as const;
+
+export const getCreateGroupConversationMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createGroupConversation>>, TError,CreateGroupConversationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createGroupConversation>>, TError,CreateGroupConversationMutationVariables, TContext> => {
+
+const mutationKey = getCreateGroupConversationMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createGroupConversation>>, CreateGroupConversationMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createGroupConversation(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateGroupConversationMutationResult = NonNullable<Awaited<ReturnType<typeof createGroupConversation>>>
+    export type CreateGroupConversationMutationBody = BodyType<GroupConversationInput>
+    export type CreateGroupConversationMutationError = ErrorType<void>
+    export type CreateGroupConversationMutationVariables = {data: BodyType<GroupConversationInput>}
+
+    /**
+ * @summary Create a group conversation with friends
+ */
+export const useCreateGroupConversation = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createGroupConversation>>, TError,CreateGroupConversationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createGroupConversation>>,
+        TError,
+        CreateGroupConversationMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateGroupConversationMutationOptions(options));
+    }
+
+export const getGetGroupConversationMessagesUrl = (conversationId: string,
+    params?: GetGroupConversationMessagesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/social/group-conversations/${conversationId}/messages?${stringifiedParams}` : `/api/social/group-conversations/${conversationId}/messages`
+}
+
+/**
+ * @summary Get messages in a group conversation
+ */
+export const getGroupConversationMessages = async (conversationId: string,
+    params?: GetGroupConversationMessagesParams, options?: Parameters<typeof customFetch>[1]): Promise<GroupMessage[]> => {
+
+  return customFetch<GroupMessage[]>(getGetGroupConversationMessagesUrl(conversationId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetGroupConversationMessagesQueryKey = (conversationId: string,
+    params?: GetGroupConversationMessagesParams,) => {
+    return [
+    `/api/social/group-conversations/${conversationId}/messages`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetGroupConversationMessagesQueryOptions = <TData = Awaited<ReturnType<typeof getGroupConversationMessages>>, TError = ErrorType<void>>(conversationId: string,
+    params?: GetGroupConversationMessagesParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getGroupConversationMessages>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetGroupConversationMessagesQueryKey(conversationId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getGroupConversationMessages>>> = ({ signal }) => getGroupConversationMessages(conversationId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: conversationId !== null && conversationId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getGroupConversationMessages>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetGroupConversationMessagesQueryResult = NonNullable<Awaited<ReturnType<typeof getGroupConversationMessages>>>
+export type GetGroupConversationMessagesQueryError = ErrorType<void>
+
+
+/**
+ * @summary Get messages in a group conversation
+ */
+
+export function useGetGroupConversationMessages<TData = Awaited<ReturnType<typeof getGroupConversationMessages>>, TError = ErrorType<void>>(
+ conversationId: string,
+    params?: GetGroupConversationMessagesParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getGroupConversationMessages>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetGroupConversationMessagesQueryOptions(conversationId,params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSendGroupConversationMessageUrl = (conversationId: string,) => {
+
+
+
+
+  return `/api/social/group-conversations/${conversationId}/messages`
+}
+
+/**
+ * @summary Send a message to a group conversation
+ */
+export const sendGroupConversationMessage = async (conversationId: string,
+    messageInput: MessageInput, options?: Parameters<typeof customFetch>[1]): Promise<GroupMessage> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<GroupMessage>(getSendGroupConversationMessageUrl(conversationId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(messageInput)
+  }
+);}
+
+
+
+
+
+export const getSendGroupConversationMessageMutationKey = () => ['sendGroupConversationMessage'] as const;
+
+export const getSendGroupConversationMessageMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendGroupConversationMessage>>, TError,SendGroupConversationMessageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof sendGroupConversationMessage>>, TError,SendGroupConversationMessageMutationVariables, TContext> => {
+
+const mutationKey = getSendGroupConversationMessageMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendGroupConversationMessage>>, SendGroupConversationMessageMutationVariables> = (props) => {
+          const {conversationId,data} = props ?? {};
+
+          return  sendGroupConversationMessage(conversationId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendGroupConversationMessageMutationResult = NonNullable<Awaited<ReturnType<typeof sendGroupConversationMessage>>>
+    export type SendGroupConversationMessageMutationBody = BodyType<MessageInput>
+    export type SendGroupConversationMessageMutationError = ErrorType<void>
+    export type SendGroupConversationMessageMutationVariables = {conversationId: string;data: BodyType<MessageInput>}
+
+    /**
+ * @summary Send a message to a group conversation
+ */
+export const useSendGroupConversationMessage = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendGroupConversationMessage>>, TError,SendGroupConversationMessageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof sendGroupConversationMessage>>,
+        TError,
+        SendGroupConversationMessageMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSendGroupConversationMessageMutationOptions(options));
+    }
 
 export const getGetConversationMessagesUrl = (conversationId: string,
     params?: GetConversationMessagesParams,) => {

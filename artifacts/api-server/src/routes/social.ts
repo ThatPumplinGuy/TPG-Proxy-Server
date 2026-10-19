@@ -1,10 +1,16 @@
 import { Router, type RequestHandler } from "express";
 import { getAuth } from "@clerk/express";
 import {
+  CreateGroupConversationBody,
+  CreateGroupConversationResponse,
+  GetGroupConversationMessagesParams,
+  GetGroupConversationMessagesQueryParams,
+  GetGroupConversationMessagesResponse,
   GetConversationMessagesParams,
   GetConversationMessagesQueryParams,
   GetConversationMessagesResponse,
   GetMySocialProfileResponse,
+  ListGroupConversationsResponse,
   GetSocialUserAvatarParams,
   ListConversationsResponse,
   ListFriendRequestsQueryParams,
@@ -19,6 +25,9 @@ import {
   SearchSocialUsersResponse,
   SendFriendRequestBody,
   SendFriendRequestResponse,
+  SendGroupConversationMessageBody,
+  SendGroupConversationMessageParams,
+  SendGroupConversationMessageResponse,
   SendMessageBody,
   SendMessageParams,
   SendMessageResponse,
@@ -29,6 +38,9 @@ import {
   conversationsTable,
   directMessagesTable,
   friendRequestsTable,
+  groupConversationMembersTable,
+  groupConversationsTable,
+  groupMessagesTable,
   socialProfilesTable,
 } from "@workspace/db/schema";
 import {
@@ -36,6 +48,7 @@ import {
   asc,
   desc,
   eq,
+  gt,
   inArray,
   isNull,
   ne,
@@ -134,6 +147,99 @@ async function getOrCreateConversation(firstId: string, secondId: string) {
     .limit(1);
   if (!existing) throw new Error("Could not create the friend conversation.");
   return existing;
+}
+
+async function getGroupConversationForUser(
+  conversationId: string,
+  userId: string,
+) {
+  const [conversation] = await db
+    .select()
+    .from(groupConversationsTable)
+    .innerJoin(
+      groupConversationMembersTable,
+      and(
+        eq(groupConversationMembersTable.conversationId, groupConversationsTable.id),
+        eq(groupConversationMembersTable.userId, userId),
+      ),
+    )
+    .where(eq(groupConversationsTable.id, conversationId))
+    .limit(1);
+  if (!conversation) return null;
+
+  const [memberRows, latestMessages, unreadRows] = await Promise.all([
+    db
+      .select({ profile: socialProfilesTable })
+      .from(groupConversationMembersTable)
+      .innerJoin(
+        socialProfilesTable,
+        eq(groupConversationMembersTable.userId, socialProfilesTable.id),
+      )
+      .where(eq(groupConversationMembersTable.conversationId, conversationId))
+      .orderBy(asc(socialProfilesTable.displayName)),
+    db
+      .select()
+      .from(groupMessagesTable)
+      .where(eq(groupMessagesTable.conversationId, conversationId))
+      .orderBy(desc(groupMessagesTable.createdAt), desc(groupMessagesTable.id))
+      .limit(1),
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(groupMessagesTable)
+      .innerJoin(
+        groupConversationMembersTable,
+        and(
+          eq(groupConversationMembersTable.conversationId, groupMessagesTable.conversationId),
+          eq(groupConversationMembersTable.userId, userId),
+        ),
+      )
+      .where(
+        and(
+          eq(groupMessagesTable.conversationId, conversationId),
+          ne(groupMessagesTable.senderId, userId),
+          or(
+            isNull(groupConversationMembersTable.lastReadAt),
+            gt(groupMessagesTable.createdAt, groupConversationMembersTable.lastReadAt),
+          ),
+        ),
+      ),
+  ]);
+  const sender = latestMessages[0]
+    ? memberRows.find(({ profile }) => profile.id === latestMessages[0].senderId)?.profile
+    : undefined;
+
+  return {
+    id: conversation.group_conversations.id,
+    name: conversation.group_conversations.name,
+    members: memberRows.map(({ profile }) => publicProfile(profile)),
+    latestMessage:
+      latestMessages[0] && sender
+        ? {
+            id: latestMessages[0].id,
+            content: latestMessages[0].content,
+            createdAt: latestMessages[0].createdAt,
+            sender: publicProfile(sender),
+          }
+        : null,
+    unreadCount: Number(unreadRows[0]?.count ?? 0),
+    updatedAt: conversation.group_conversations.updatedAt,
+  };
+}
+
+async function formatGroupMessage(message: typeof groupMessagesTable.$inferSelect) {
+  const [sender] = await db
+    .select()
+    .from(socialProfilesTable)
+    .where(eq(socialProfilesTable.id, message.senderId))
+    .limit(1);
+  if (!sender) return null;
+  return {
+    id: message.id,
+    conversationId: message.conversationId,
+    sender: publicProfile(sender),
+    content: message.content,
+    createdAt: message.createdAt,
+  };
 }
 
 router.use("/social", requireSocialProfile);
@@ -454,6 +560,174 @@ router.patch("/social/friend-requests/:requestId", async (req, res) => {
   );
 });
 
+router.get("/social/group-conversations", async (_req, res) => {
+  const profile = res.locals.socialProfile as Profile;
+  const rows = await db
+    .select({ conversationId: groupConversationMembersTable.conversationId })
+    .from(groupConversationMembersTable)
+    .innerJoin(
+      groupConversationsTable,
+      eq(groupConversationMembersTable.conversationId, groupConversationsTable.id),
+    )
+    .where(eq(groupConversationMembersTable.userId, profile.id))
+    .orderBy(desc(groupConversationsTable.updatedAt));
+  const response = await Promise.all(
+    rows.map(({ conversationId }) =>
+      getGroupConversationForUser(conversationId, profile.id),
+    ),
+  );
+  res.json(
+    ListGroupConversationsResponse.parse(
+      response.filter((item): item is NonNullable<typeof item> => Boolean(item)),
+    ),
+  );
+});
+
+router.post("/social/group-conversations", async (req, res) => {
+  const body = CreateGroupConversationBody.safeParse(req.body);
+  if (!body.success) {
+    res.status(400).json({ error: "Enter a group name and choose at least one friend." });
+    return;
+  }
+  const profile = res.locals.socialProfile as Profile;
+  const name = body.data.name.trim().replace(/\s+/g, " ");
+  const memberIds = [...new Set(body.data.memberIds)];
+  if (name.length < 2 || name.length > 80 || memberIds.length !== body.data.memberIds.length) {
+    res.status(400).json({ error: "Enter a valid group name and unique participants." });
+    return;
+  }
+  if (
+    memberIds.includes(profile.id) ||
+    !(await Promise.all(memberIds.map((memberId) => areFriends(profile.id, memberId)))).every(Boolean)
+  ) {
+    res.status(400).json({ error: "Groups can only include your friends." });
+    return;
+  }
+
+  const now = new Date();
+  const created = await db.transaction(async (tx) => {
+    const [group] = await tx
+      .insert(groupConversationsTable)
+      .values({ name, createdBy: profile.id, updatedAt: now })
+      .returning();
+    await tx.insert(groupConversationMembersTable).values(
+      [profile.id, ...memberIds].map((userId) => ({
+        conversationId: group.id,
+        userId,
+        lastReadAt: now,
+      })),
+    );
+    return group;
+  });
+  const response = await getGroupConversationForUser(created.id, profile.id);
+  res.status(201).json(CreateGroupConversationResponse.parse(response));
+});
+
+router.get(
+  "/social/group-conversations/:conversationId/messages",
+  async (req, res) => {
+    const params = GetGroupConversationMessagesParams.safeParse(req.params);
+    const rawAfter = req.query.after;
+    const afterValue =
+      typeof rawAfter === "string" ? new Date(rawAfter) : undefined;
+    const query = GetGroupConversationMessagesQueryParams.safeParse({
+      limit: req.query.limit,
+      ...(rawAfter === undefined ? {} : { after: afterValue }),
+    });
+    if (!params.success || !query.success) {
+      res.status(400).json({ error: "Invalid message query." });
+      return;
+    }
+    const profile = res.locals.socialProfile as Profile;
+    const [membership] = await db
+      .select()
+      .from(groupConversationMembersTable)
+      .where(
+        and(
+          eq(groupConversationMembersTable.conversationId, params.data.conversationId),
+          eq(groupConversationMembersTable.userId, profile.id),
+        ),
+      )
+      .limit(1);
+    if (!membership) {
+      res.status(404).json({ error: "Group conversation not found." });
+      return;
+    }
+    await db
+      .update(groupConversationMembersTable)
+      .set({ lastReadAt: new Date() })
+      .where(
+        and(
+          eq(groupConversationMembersTable.conversationId, params.data.conversationId),
+          eq(groupConversationMembersTable.userId, profile.id),
+        ),
+      );
+    let messages = await db
+      .select()
+      .from(groupMessagesTable)
+      .where(
+        and(
+          eq(groupMessagesTable.conversationId, params.data.conversationId),
+          ...(query.data.after
+            ? [gt(groupMessagesTable.createdAt, query.data.after)]
+            : []),
+        ),
+      )
+      .orderBy(
+        query.data.after
+          ? asc(groupMessagesTable.createdAt)
+          : desc(groupMessagesTable.createdAt),
+      )
+      .limit(query.data.limit);
+    if (!query.data.after) messages = messages.reverse();
+    const formatted = await Promise.all(messages.map(formatGroupMessage));
+    res.json(GetGroupConversationMessagesResponse.parse(formatted.filter(Boolean)));
+  },
+);
+
+router.post(
+  "/social/group-conversations/:conversationId/messages",
+  async (req, res) => {
+    const params = SendGroupConversationMessageParams.safeParse(req.params);
+    const body = SendGroupConversationMessageBody.safeParse(req.body);
+    if (!params.success || !body.success || !body.data.content.trim()) {
+      res.status(400).json({ error: "Message must contain 1 to 3000 characters." });
+      return;
+    }
+    const profile = res.locals.socialProfile as Profile;
+    const [membership] = await db
+      .select()
+      .from(groupConversationMembersTable)
+      .where(
+        and(
+          eq(groupConversationMembersTable.conversationId, params.data.conversationId),
+          eq(groupConversationMembersTable.userId, profile.id),
+        ),
+      )
+      .limit(1);
+    if (!membership) {
+      res.status(404).json({ error: "Group conversation not found." });
+      return;
+    }
+
+    const now = new Date();
+    const [message] = await db
+      .insert(groupMessagesTable)
+      .values({
+        conversationId: params.data.conversationId,
+        senderId: profile.id,
+        content: body.data.content.trim(),
+      })
+      .returning();
+    await db
+      .update(groupConversationsTable)
+      .set({ updatedAt: now })
+      .where(eq(groupConversationsTable.id, params.data.conversationId));
+    const formatted = await formatGroupMessage(message);
+    res.status(201).json(SendGroupConversationMessageResponse.parse(formatted));
+  },
+);
+
 router.get("/social/conversations", async (_req, res) => {
   const profile = res.locals.socialProfile as Profile;
   const conversations = await db
@@ -500,6 +774,7 @@ router.get("/social/conversations", async (_req, res) => {
       friend: publicProfile(friend),
       latestMessage: latest
         ? {
+            id: latest.id,
             content: latest.content,
             createdAt: latest.createdAt,
             senderId: latest.senderId,

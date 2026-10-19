@@ -381,6 +381,7 @@ export const ListConversationsResponseItem = zod.object({
   "avatarUrl": zod.string().nullable()
 }),
   "latestMessage": zod.union([zod.object({
+  "id": zod.string().uuid(),
   "content": zod.string(),
   "createdAt": zod.coerce.date(),
   "senderId": zod.string().uuid()
@@ -389,6 +390,144 @@ export const ListConversationsResponseItem = zod.object({
   "updatedAt": zod.coerce.date()
 })
 export const ListConversationsResponse = zod.array(ListConversationsResponseItem)
+
+
+/**
+ * @summary List group conversations for the signed-in user
+ */
+export const listGroupConversationsResponseUnreadCountMin = 0;
+
+
+
+export const ListGroupConversationsResponseItem = zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string(),
+  "members": zod.array(zod.object({
+  "id": zod.string().uuid(),
+  "username": zod.string(),
+  "displayName": zod.string(),
+  "avatarUrl": zod.string().nullable()
+})),
+  "latestMessage": zod.union([zod.object({
+  "id": zod.string().uuid(),
+  "content": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "sender": zod.object({
+  "id": zod.string().uuid(),
+  "username": zod.string(),
+  "displayName": zod.string(),
+  "avatarUrl": zod.string().nullable()
+})
+}),zod.null()]),
+  "unreadCount": zod.number().int().min(listGroupConversationsResponseUnreadCountMin),
+  "updatedAt": zod.coerce.date()
+})
+export const ListGroupConversationsResponse = zod.array(ListGroupConversationsResponseItem)
+
+
+/**
+ * @summary Create a group conversation with friends
+ */
+export const createGroupConversationBodyNameMin = 2;
+export const createGroupConversationBodyNameMax = 80;
+
+export const createGroupConversationBodyMemberIdsMax = 19;
+
+
+
+export const CreateGroupConversationBody = zod.object({
+  "name": zod.string().min(createGroupConversationBodyNameMin).max(createGroupConversationBodyNameMax),
+  "memberIds": zod.array(zod.string().uuid()).min(1).max(createGroupConversationBodyMemberIdsMax)
+})
+
+export const createGroupConversationResponseUnreadCountMin = 0;
+
+
+
+export const CreateGroupConversationResponse = zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string(),
+  "members": zod.array(zod.object({
+  "id": zod.string().uuid(),
+  "username": zod.string(),
+  "displayName": zod.string(),
+  "avatarUrl": zod.string().nullable()
+})),
+  "latestMessage": zod.union([zod.object({
+  "id": zod.string().uuid(),
+  "content": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "sender": zod.object({
+  "id": zod.string().uuid(),
+  "username": zod.string(),
+  "displayName": zod.string(),
+  "avatarUrl": zod.string().nullable()
+})
+}),zod.null()]),
+  "unreadCount": zod.number().int().min(createGroupConversationResponseUnreadCountMin),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Get messages in a group conversation
+ */
+export const GetGroupConversationMessagesParams = zod.object({
+  "conversationId": zod.coerce.string().uuid()
+})
+
+export const getGroupConversationMessagesQueryLimitDefault = 50;
+export const getGroupConversationMessagesQueryLimitMax = 100;
+
+
+
+export const GetGroupConversationMessagesQueryParams = zod.object({
+  "after": zod.date().optional().describe('Return only messages newer than this timestamp'),
+  "limit": zod.coerce.number().int().min(1).max(getGroupConversationMessagesQueryLimitMax).default(getGroupConversationMessagesQueryLimitDefault)
+})
+
+export const GetGroupConversationMessagesResponseItem = zod.object({
+  "id": zod.string().uuid(),
+  "conversationId": zod.string().uuid(),
+  "sender": zod.object({
+  "id": zod.string().uuid(),
+  "username": zod.string(),
+  "displayName": zod.string(),
+  "avatarUrl": zod.string().nullable()
+}),
+  "content": zod.string(),
+  "createdAt": zod.coerce.date()
+})
+export const GetGroupConversationMessagesResponse = zod.array(GetGroupConversationMessagesResponseItem)
+
+
+/**
+ * @summary Send a message to a group conversation
+ */
+export const SendGroupConversationMessageParams = zod.object({
+  "conversationId": zod.coerce.string().uuid()
+})
+
+export const sendGroupConversationMessageBodyContentMax = 3000;
+
+
+
+export const SendGroupConversationMessageBody = zod.object({
+  "content": zod.string().min(1).max(sendGroupConversationMessageBodyContentMax)
+})
+
+export const SendGroupConversationMessageResponse = zod.object({
+  "id": zod.string().uuid(),
+  "conversationId": zod.string().uuid(),
+  "sender": zod.object({
+  "id": zod.string().uuid(),
+  "username": zod.string(),
+  "displayName": zod.string(),
+  "avatarUrl": zod.string().nullable()
+}),
+  "content": zod.string(),
+  "createdAt": zod.coerce.date()
+})
 
 
 /**
