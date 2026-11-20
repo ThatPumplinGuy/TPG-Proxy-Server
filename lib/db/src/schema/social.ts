@@ -158,6 +158,9 @@ export const groupConversationMembersTable = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => socialProfilesTable.id, { onDelete: "cascade" }),
+    addedById: uuid("added_by_id").references(() => socialProfilesTable.id, {
+      onDelete: "set null",
+    }),
     joinedAt: timestamp("joined_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
-  ArrowLeft, Check, ImagePlus, LogOut, MessageCircle, Search, Send, ShieldCheck, Trash2, UserPlus, UserRound, Users, X,
+  ArrowLeft, Bell, Check, ImagePlus, LogOut, MessageCircle, Plus, Search, Send, ShieldCheck, Trash2, UserPlus, UserRound, Users, X,
 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  getGetMySocialProfileQueryKey, getGetConversationMessagesQueryKey, getListConversationsQueryKey,
+  getGetMySocialProfileQueryKey, getGetConversationMessagesQueryKey, getGetGroupConversationMessagesQueryKey, getListConversationsQueryKey, getListGroupConversationsQueryKey,
   getListFriendsQueryKey, getListFriendRequestsQueryKey, getSearchSocialUsersQueryKey,
-  useDeleteMyAvatar, useGetConversationMessages, useGetMySocialProfile, useListConversations,
+  useCreateGroupConversation, useDeleteMyAvatar, useGetConversationMessages, useGetGroupConversationMessages, useGetMySocialProfile, useListConversations, useListGroupConversations,
   useListFriendRequests, useListFriends, useRemoveFriend, useRespondToFriendRequest,
-  useRequestUploadUrl, useSearchSocialUsers, useSendFriendRequest, useSendMessage,
+  useRequestUploadUrl, useSearchSocialUsers, useSendFriendRequest, useSendGroupConversationMessage, useSendMessage,
   useUpdateMySocialProfile, useUploadMyAvatar,
 } from '@workspace/api-client-react';
 import type { PublicSocialProfile } from '@workspace/api-client-react';
@@ -20,8 +20,10 @@ type Props = {
   onClose: () => void;
   signedIn: boolean;
   onNavigate: (path: string) => void;
+  notificationTarget?: { conversationId: string; kind: 'direct' | 'group'; revision: number };
 };
 type Section = 'people' | 'requests' | 'chats' | 'images' | 'profile';
+type ActiveChat = { id: string; kind: 'direct' | 'group' } | null;
 
 function Avatar({ person, large = false }: { person?: Pick<PublicSocialProfile, 'displayName' | 'avatarUrl'> | null; large?: boolean }) {
   return <span className={`person-avatar${large ? ' large' : ''}`}>{person?.avatarUrl ? <img src={person.avatarUrl} alt="" /> : <UserRound size={large ? 20 : 15} strokeWidth={1.6} />}</span>;
@@ -33,14 +35,15 @@ function stamp(value?: string | null) {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
-export function SocialPanel({ onClose, signedIn, onNavigate }: Props) {
+export function SocialPanel({ onClose, signedIn, onNavigate, notificationTarget }: Props) {
   const client = useQueryClient();
   const { signOut } = useClerk();
   const profile = useGetMySocialProfile({ query: { queryKey: getGetMySocialProfileQueryKey(), enabled: signedIn, retry: false } });
   const friends = useListFriends({ query: { queryKey: getListFriendsQueryKey(), enabled: signedIn, refetchOnMount: 'always' } });
   const incoming = useListFriendRequests({ direction: 'incoming' }, { query: { queryKey: getListFriendRequestsQueryKey({ direction: 'incoming' }), enabled: signedIn, refetchOnMount: 'always' } });
   const outgoing = useListFriendRequests({ direction: 'outgoing' }, { query: { queryKey: getListFriendRequestsQueryKey({ direction: 'outgoing' }), enabled: signedIn, refetchOnMount: 'always' } });
-  const conversations = useListConversations({ query: { queryKey: getListConversationsQueryKey(), enabled: signedIn, refetchOnMount: 'always', refetchInterval: 12000 } });
+  const conversations = useListConversations({ query: { queryKey: getListConversationsQueryKey(), enabled: signedIn, refetchOnMount: 'always' } });
+  const groupConversations = useListGroupConversations({ query: { queryKey: getListGroupConversationsQueryKey(), enabled: signedIn, refetchOnMount: 'always' } });
   const [section, setSection] = useState<Section>('people');
   const [query, setQuery] = useState('');
   const [editDisplayName, setEditDisplayName] = useState('');
@@ -49,8 +52,15 @@ export function SocialPanel({ onClose, signedIn, onNavigate }: Props) {
   const search = useSearchSocialUsers({ q: normalizedQuery.length >= 2 ? normalizedQuery : '  ' }, {
     query: { queryKey: getSearchSocialUsersQueryKey({ q: normalizedQuery.length >= 2 ? normalizedQuery : '  ' }), enabled: signedIn && normalizedQuery.length >= 2, retry: false },
   });
-  const [activeConversation, setActiveConversation] = useState<string | null>(null);
+  const [activeChat, setActiveChat] = useState<ActiveChat>(null);
+  const activeConversation = activeChat?.kind === 'direct' ? activeChat.id : null;
+  const activeGroupConversation = activeChat?.kind === 'group' ? activeChat.id : null;
   const [draft, setDraft] = useState('');
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  const [groupName, setGroupName] = useState('');
+  const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
+  const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | 'unsupported'>(() => typeof window !== 'undefined' && 'Notification' in window ? window.Notification.permission : 'unsupported');
+  const [notificationFeedback, setNotificationFeedback] = useState('');
   const [mutationError, setMutationError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
@@ -62,6 +72,8 @@ export function SocialPanel({ onClose, signedIn, onNavigate }: Props) {
   const updateProfile = useUpdateMySocialProfile();
   const deleteAvatar = useDeleteMyAvatar();
   const sendMessage = useSendMessage();
+  const createGroup = useCreateGroupConversation();
+  const sendGroupMessage = useSendGroupConversationMessage();
   const messages = useGetConversationMessages(activeConversation || '', { limit: 100 }, {
     query: {
       queryKey: getGetConversationMessagesQueryKey(activeConversation || '', { limit: 100 }),
@@ -70,11 +82,39 @@ export function SocialPanel({ onClose, signedIn, onNavigate }: Props) {
       refetchOnMount: 'always',
     },
   });
+  const groupMessages = useGetGroupConversationMessages(activeGroupConversation || '', { limit: 100 }, {
+    query: {
+      queryKey: getGetGroupConversationMessagesQueryKey(activeGroupConversation || '', { limit: 100 }),
+      enabled: signedIn && !!activeGroupConversation,
+      refetchInterval: activeGroupConversation ? 4500 : false,
+      refetchOnMount: 'always',
+    },
+  });
 
   const currentProfile = profile.data;
   const conversation = conversations.data?.find((item) => item.id === activeConversation);
+  const groupConversation = groupConversations.data?.find((item) => item.id === activeGroupConversation);
   const friendIds = useMemo(() => new Set(friends.data?.map((friend) => friend.id) || []), [friends.data]);
   const outgoingIds = useMemo(() => new Set(outgoing.data?.map((request) => request.user.id) || []), [outgoing.data]);
+
+  useEffect(() => {
+    if (!notificationTarget) return;
+    setSection('chats');
+    setCreatingGroup(false);
+    setActiveChat({ id: notificationTarget.conversationId, kind: notificationTarget.kind });
+    setMutationError('');
+    setSuccessMessage('');
+  }, [notificationTarget?.conversationId, notificationTarget?.kind, notificationTarget?.revision]);
+
+  useEffect(() => {
+    const syncPermission = () => {
+      if (typeof window !== 'undefined' && 'Notification' in window) setNotificationPermission(window.Notification.permission);
+    };
+    if (typeof window !== 'undefined') window.addEventListener('focus', syncPermission);
+    return () => {
+      if (typeof window !== 'undefined') window.removeEventListener('focus', syncPermission);
+    };
+  }, []);
 
   useEffect(() => {
     if (!currentProfile) return;
@@ -139,17 +179,81 @@ export function SocialPanel({ onClose, signedIn, onNavigate }: Props) {
   };
   const submitMessage = async (event: FormEvent) => {
     event.preventDefault();
-    if (!activeConversation || !draft.trim()) return;
+    if (!activeChat || !draft.trim()) return;
     const content = draft.trim();
     setMutationError('');
     try {
-      await sendMessage.mutateAsync({ conversationId: activeConversation, data: { content } });
+      if (activeChat.kind === 'direct') {
+        await sendMessage.mutateAsync({ conversationId: activeChat.id, data: { content } });
+        await client.invalidateQueries({ queryKey: getGetConversationMessagesQueryKey(activeChat.id, { limit: 100 }) });
+        await client.invalidateQueries({ queryKey: getListConversationsQueryKey() });
+      } else {
+        await sendGroupMessage.mutateAsync({ conversationId: activeChat.id, data: { content } });
+        await client.invalidateQueries({ queryKey: getGetGroupConversationMessagesQueryKey(activeChat.id, { limit: 100 }) });
+        await client.invalidateQueries({ queryKey: getListGroupConversationsQueryKey() });
+      }
       setDraft('');
-      await client.invalidateQueries({ queryKey: getGetConversationMessagesQueryKey(activeConversation, { limit: 100 }) });
-      await client.invalidateQueries({ queryKey: getListConversationsQueryKey() });
     } catch (error) {
       setMutationError(error instanceof Error ? error.message : 'Message could not be sent.');
     }
+  };
+  const submitGroup = async (event: FormEvent) => {
+    event.preventDefault();
+    const name = groupName.trim();
+    if (!name) {
+      setMutationError('Add a name for this group.');
+      return;
+    }
+    if (name.length < 2 || name.length > 80) {
+      setMutationError('Group names must be 2–80 characters.');
+      return;
+    }
+    if (!selectedMemberIds.length) {
+      setMutationError('Choose at least one friend to start the group.');
+      return;
+    }
+    setMutationError('');
+    try {
+      const created = await createGroup.mutateAsync({ data: { name, memberIds: selectedMemberIds } });
+      await client.invalidateQueries({ queryKey: getListGroupConversationsQueryKey() });
+      setGroupName('');
+      setSelectedMemberIds([]);
+      setCreatingGroup(false);
+      setSection('chats');
+      setActiveChat({ id: created.id, kind: 'group' });
+      setSuccessMessage(`“${created.name}” is ready.`);
+    } catch (error) {
+      setMutationError(error instanceof Error ? error.message : 'The group could not be created.');
+    }
+  };
+  const requestNotifications = async () => {
+    if (!('Notification' in window)) {
+      setNotificationPermission('unsupported');
+      setNotificationFeedback('This browser does not support notifications.');
+      return;
+    }
+    if (window.Notification.permission !== 'default') {
+      setNotificationPermission(window.Notification.permission);
+      setNotificationFeedback(window.Notification.permission === 'granted'
+        ? 'Notifications are already allowed in this browser.'
+        : 'Notifications are blocked. Change this site’s permission in browser settings.');
+      return;
+    }
+    try {
+      const permission = await window.Notification.requestPermission();
+      setNotificationPermission(permission);
+      setNotificationFeedback(permission === 'granted'
+        ? 'Notifications are on for this browser.'
+        : 'Permission was not granted. You can change it in browser settings.');
+    } catch {
+      setNotificationFeedback('The browser could not update notification permission.');
+    }
+  };
+  const toggleMember = (id: string) => {
+    setSelectedMemberIds((selected) => selected.includes(id)
+      ? selected.filter((memberId) => memberId !== id)
+      : selected.length < 19 ? [...selected, id] : selected);
+    setMutationError('');
   };
   const submitProfile = async (event: FormEvent) => {
     event.preventDefault();
@@ -170,7 +274,7 @@ export function SocialPanel({ onClose, signedIn, onNavigate }: Props) {
       <div className="social-content">
         <header className="social-head">
           <div><div className="social-kicker">TPG / PEOPLE</div><h2>Social space</h2></div>
-          <button className="chrome-icon" type="button" aria-label="Close panel" onClick={onClose}><X size={17} /></button>
+          <button className="chrome-icon" type="button" aria-label="Close panel" data-testid="button-close-social-panel" onClick={onClose}><X size={17} /></button>
         </header>
         <div className="social-body">
           {!signedIn ? (
@@ -190,7 +294,7 @@ export function SocialPanel({ onClose, signedIn, onNavigate }: Props) {
                 <button className="social-logout" type="button" onClick={() => void signOut({ redirectUrl: window.location.origin + import.meta.env.BASE_URL })} title="Sign out" aria-label="Sign out"><LogOut size={13} /></button>
               </div>
               <nav className="social-tabs" aria-label="Social sections">
-                {(['people', 'requests', 'chats', 'images', 'profile'] as Section[]).map((item) => <button key={item} className={`social-tab${section === item ? ' active' : ''}`} type="button" onClick={() => { setSection(item); setActiveConversation(null); setMutationError(''); setSuccessMessage(''); }}>{item === 'people' ? 'Find people' : item === 'requests' ? `Requests${(incoming.data?.length || 0) ? ` · ${incoming.data?.length}` : ''}` : item === 'chats' ? 'Messages' : item === 'images' ? 'Images' : 'Profile'}</button>)}
+                {(['people', 'requests', 'chats', 'images', 'profile'] as Section[]).map((item) => <button key={item} className={`social-tab${section === item ? ' active' : ''}`} type="button" data-testid={`tab-social-${item}`} onClick={() => { setSection(item); setActiveChat(null); setCreatingGroup(false); setMutationError(''); setSuccessMessage(''); }}>{item === 'people' ? 'Find people' : item === 'requests' ? `Requests${(incoming.data?.length || 0) ? ` · ${incoming.data?.length}` : ''}` : item === 'chats' ? 'Messages' : item === 'images' ? 'Images' : 'Profile'}</button>)}
               </nav>
               {mutationError && <div className="social-alert" role="alert" style={{ marginTop: 14 }}>{mutationError}</div>}
               {successMessage && <div className="auth-success" role="status" style={{ marginTop: 14 }}>{successMessage}</div>}
@@ -200,7 +304,7 @@ export function SocialPanel({ onClose, signedIn, onNavigate }: Props) {
                 <label className="social-search"><Search size={15} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search people…" aria-label="Search people" /></label>
                 {normalizedQuery.length < 2 ? <div className="social-empty"><Search size={19} />Enter at least two characters to search.</div> : search.isLoading ? <div className="social-loading"><div /><div /><div /></div> : search.isError ? <div className="social-error">People search is unavailable right now.<button type="button" onClick={() => void search.refetch()}>Try again</button></div> : (search.data || []).length === 0 ? <div className="social-empty"><Users size={19} />No people found. Try another name.</div> : (search.data || []).map((person) => (
                   <div className="person-row" key={person.id}><Avatar person={person} /><div className="social-name"><strong>{person.displayName}</strong><span>@{person.username}</span></div>
-                    {friendIds.has(person.id) ? <button className="social-mini-btn muted" type="button" onClick={() => { setSection('chats'); const match = conversations.data?.find((item) => item.friend.id === person.id); if (match) setActiveConversation(match.id); }}>Friends</button>
+                    {friendIds.has(person.id) ? <button className="social-mini-btn muted" type="button" data-testid={`button-open-friend-chat-${person.id}`} onClick={() => { setSection('chats'); const match = conversations.data?.find((item) => item.friend.id === person.id); if (match) setActiveChat({ id: match.id, kind: 'direct' }); }}>Friends</button>
                       : outgoingIds.has(person.id) ? <span className="social-mini-btn muted">Sent</span>
                         : <button className="social-mini-btn" type="button" disabled={sendRequest.isPending} onClick={() => void run(() => sendRequest.mutateAsync({ data: { userId: person.id } }), `Request sent to ${person.displayName}.`)}><UserPlus size={13} /> Add</button>}
                   </div>
@@ -215,12 +319,50 @@ export function SocialPanel({ onClose, signedIn, onNavigate }: Props) {
               </>}
 
               {section === 'chats' && <>
-                {activeConversation && conversation ? <div className="chat-top"><button className="chat-back" type="button" onClick={() => setActiveConversation(null)} aria-label="Back to conversations"><ArrowLeft size={15} /></button><Avatar person={conversation.friend} /><div className="social-name"><strong>{conversation.friend.displayName}</strong><span>@{conversation.friend.username}</span></div></div> : <div className="social-section-title"><span>Your conversations</span><MessageCircle size={14} /> </div>}
-                {!activeConversation && (conversations.isLoading ? <div className="social-loading"><div /><div /><div /></div> : conversations.isError ? <div className="social-error">Conversations could not be loaded.<button type="button" onClick={() => void conversations.refetch()}>Try again</button></div> : !conversations.data?.length ? <div className="social-empty"><MessageCircle size={20} />Conversations with friends will appear here.</div> : conversations.data.map((item) => <button className="conversation-row" key={item.id} type="button" onClick={() => setActiveConversation(item.id)}><Avatar person={item.friend} /><div className="social-name"><strong>{item.friend.displayName}</strong><span className="conversation-preview">{item.latestMessage?.content || 'Start a conversation'}</span></div>{item.unreadCount > 0 && <span className="unread-count">{item.unreadCount}</span>}</button>))}
-                {activeConversation && conversation && <>
-                  <div className="chat-messages" aria-live="polite">{messages.isLoading ? <div className="social-loading"><div /><div /></div> : messages.isError ? <div className="social-error">Messages could not be loaded.<button type="button" onClick={() => void messages.refetch()}>Try again</button></div> : !messages.data?.length ? <div className="social-empty">Say hello to start this conversation.</div> : messages.data.map((message) => <div className={`chat-bubble${message.sender.id === currentProfile?.id ? ' mine' : ''}`} key={message.id}>{message.content}<span className="chat-time">{stamp(message.createdAt)}</span></div>)}</div>
-                  <form className="chat-compose" onSubmit={(event) => void submitMessage(event)}><textarea value={draft} maxLength={3000} onChange={(event) => setDraft(event.target.value)} placeholder="Write a message…" aria-label="Write a message" /><button type="submit" aria-label="Send message" disabled={!draft.trim() || sendMessage.isPending}><Send size={15} /></button></form>
-                  <div className="avatar-note">{draft.length}/3000 characters · Messages are private to this conversation.</div>
+                <section className="notification-control" aria-label="Browser notifications">
+                  <div className="notification-copy"><span className="notification-icon"><Bell size={15} /></span><div><strong>Browser notifications</strong><span data-testid="status-notification-permission">{notificationPermission === 'unsupported' ? 'Not supported by this browser' : notificationPermission === 'granted' ? 'Allowed on this device' : notificationPermission === 'denied' ? 'Blocked in browser settings' : 'Off — ask only when you choose'}</span></div></div>
+                  <button className="notification-action" type="button" data-testid="button-request-notifications" disabled={notificationPermission === 'unsupported' || notificationPermission === 'granted'} onClick={() => void requestNotifications()}>{notificationPermission === 'granted' ? 'On' : notificationPermission === 'denied' ? 'Blocked' : notificationPermission === 'unsupported' ? 'Unavailable' : 'Turn on'}</button>
+                  {notificationFeedback && <p className="notification-feedback" role="status" data-testid="status-notification-feedback">{notificationFeedback}</p>}
+                </section>
+                {activeChat ? <div className="chat-top">
+                  <button className="chat-back" type="button" data-testid="button-back-conversations" onClick={() => { setActiveChat(null); setDraft(''); }} aria-label="Back to conversations"><ArrowLeft size={15} /></button>
+                  {activeChat.kind === 'direct' && conversation ? <><Avatar person={conversation.friend} /><div className="social-name"><strong>{conversation.friend.displayName}</strong><span>@{conversation.friend.username}</span></div></>
+                    : activeChat.kind === 'group' && groupConversation ? <><span className="group-avatar"><Users size={16} /></span><div className="social-name"><strong>{groupConversation.name}</strong><span>{groupConversation.members.length} people</span></div></>
+                      : <div className="social-name"><strong>Loading conversation…</strong><span>Finding your chat</span></div>}
+                </div> : <>
+                  <div className="social-section-title"><span>Your conversations</span><MessageCircle size={14} /></div>
+                  <div className="conversation-actions"><span>Private chats with friends</span><button type="button" className="create-group-trigger" data-testid="button-new-group" onClick={() => { setCreatingGroup((value) => !value); setMutationError(''); setSuccessMessage(''); }}><Plus size={14} /> New group</button></div>
+                  {creatingGroup && <form className="group-create-form" onSubmit={(event) => void submitGroup(event)}>
+                    <div className="group-form-heading"><strong>Start a group</strong><span>Choose friends to bring together.</span></div>
+                    <label className="group-name-field">Group name<input data-testid="input-group-name" value={groupName} maxLength={80} onChange={(event) => setGroupName(event.target.value)} placeholder="e.g. Weekend plans" required /></label>
+                    <div className="group-member-heading"><span>Friends</span><span>{selectedMemberIds.length}/19 selected</span></div>
+                    {!friends.data?.length && !friends.isLoading && !friends.isError && <div className="group-no-friends">Add a friend before creating a group.</div>}
+                    {friends.isLoading ? <div className="social-loading"><div /><div /></div> : friends.isError ? <div className="social-error">Your friends could not be loaded.<button type="button" onClick={() => void friends.refetch()}>Try again</button></div> : (friends.data || []).map((friend) => {
+                      const checked = selectedMemberIds.includes(friend.id);
+                      return <label className={`group-friend-option${checked ? ' selected' : ''}`} key={friend.id} data-testid={`row-group-friend-${friend.id}`}>
+                        <input type="checkbox" checked={checked} disabled={!checked && selectedMemberIds.length >= 19} onChange={() => toggleMember(friend.id)} data-testid={`checkbox-group-friend-${friend.id}`} />
+                        <Avatar person={friend} /><span className="social-name"><strong>{friend.displayName}</strong><span>@{friend.username}</span></span>
+                      </label>;
+                    })}
+                    <div className="group-form-actions"><button className="group-cancel" type="button" data-testid="button-cancel-group" onClick={() => { setCreatingGroup(false); setMutationError(''); }}>Cancel</button><button className="group-create-submit" type="submit" data-testid="button-create-group" disabled={createGroup.isPending || !groupName.trim() || !selectedMemberIds.length}>{createGroup.isPending ? 'Creating…' : 'Create group'}</button></div>
+                  </form>}
+                  {conversations.isLoading || groupConversations.isLoading ? <div className="social-loading"><div /><div /><div /></div> : <>
+                    {conversations.isError && <div className="social-error">Direct conversations could not be loaded.<button type="button" onClick={() => void conversations.refetch()}>Try again</button></div>}
+                    {groupConversations.isError && <div className="social-error">Group conversations could not be loaded.<button type="button" onClick={() => void groupConversations.refetch()}>Try again</button></div>}
+                    {!conversations.isError && !groupConversations.isError && !conversations.data?.length && !groupConversations.data?.length && !creatingGroup && <div className="social-empty" data-testid="empty-conversations"><MessageCircle size={20} />Conversations with friends will appear here. Start a direct chat from your friends or create a group.</div>}
+                    {(groupConversations.data || []).map((item) => <button className="conversation-row group-conversation-row" key={`group-${item.id}`} type="button" data-testid={`button-open-group-${item.id}`} onClick={() => { setActiveChat({ id: item.id, kind: 'group' }); setDraft(''); }}>
+                      <span className="group-avatar"><Users size={16} /></span><div className="social-name"><strong>{item.name}</strong><span className="conversation-preview">{item.latestMessage ? `${item.latestMessage.sender.displayName}: ${item.latestMessage.content}` : `${item.members.length} people · Start a conversation`}</span></div>{item.unreadCount > 0 && <span className="unread-count">{item.unreadCount}</span>}
+                    </button>)}
+                    {(conversations.data || []).map((item) => <button className="conversation-row" key={`direct-${item.id}`} type="button" data-testid={`button-open-direct-${item.id}`} onClick={() => { setActiveChat({ id: item.id, kind: 'direct' }); setDraft(''); }}><Avatar person={item.friend} /><div className="social-name"><strong>{item.friend.displayName}</strong><span className="conversation-preview">{item.latestMessage?.content || 'Start a conversation'}</span></div>{item.unreadCount > 0 && <span className="unread-count">{item.unreadCount}</span>}</button>)}
+                  </>}
+                </>}
+                {activeChat && ((activeChat.kind === 'direct' && conversation) || (activeChat.kind === 'group' && groupConversation)) && <>
+                  <div className="chat-messages" aria-live="polite" data-testid="list-chat-messages">
+                    {activeChat.kind === 'direct' ? messages.isLoading ? <div className="social-loading"><div /><div /></div> : messages.isError ? <div className="social-error">Messages could not be loaded.<button type="button" onClick={() => void messages.refetch()}>Try again</button></div> : !messages.data?.length ? <div className="social-empty" data-testid="empty-chat-messages">Say hello to start this conversation.</div> : messages.data.map((message) => <div className={`chat-bubble${message.sender.id === currentProfile?.id ? ' mine' : ''}`} key={message.id} data-testid={`message-direct-${message.id}`}>{message.content}<span className="chat-time">{stamp(message.createdAt)}</span></div>)
+                      : groupMessages.isLoading ? <div className="social-loading"><div /><div /></div> : groupMessages.isError ? <div className="social-error">Group messages could not be loaded.<button type="button" onClick={() => void groupMessages.refetch()}>Try again</button></div> : !groupMessages.data?.length ? <div className="social-empty" data-testid="empty-group-messages">Start the group conversation with a message.</div> : groupMessages.data.map((message) => <div className={`group-message${message.sender.id === currentProfile?.id ? ' mine' : ''}`} key={message.id} data-testid={`message-group-${message.id}`}><Avatar person={message.sender} /><div className="group-message-body"><div className="group-message-meta"><strong>{message.sender.id === currentProfile?.id ? 'You' : message.sender.displayName}</strong><span>{stamp(message.createdAt)}</span></div><p>{message.content}</p></div></div>)}
+                  </div>
+                  <form className="chat-compose" onSubmit={(event) => void submitMessage(event)}><textarea value={draft} maxLength={3000} onChange={(event) => setDraft(event.target.value)} placeholder={activeChat.kind === 'group' ? `Message ${groupConversation?.name || 'group'}…` : 'Write a message…'} aria-label="Write a message" data-testid="input-chat-message" /><button type="submit" aria-label="Send message" data-testid="button-send-message" disabled={!draft.trim() || sendMessage.isPending || sendGroupMessage.isPending}><Send size={15} /></button></form>
+                  <div className="avatar-note" data-testid="text-message-character-count">{draft.length}/3000 characters · Messages are private to this conversation.</div>
                 </>}
               </>}
 

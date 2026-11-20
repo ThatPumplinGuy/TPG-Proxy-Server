@@ -614,6 +614,7 @@ router.post("/social/group-conversations", async (req, res) => {
       [profile.id, ...memberIds].map((userId) => ({
         conversationId: group.id,
         userId,
+        addedById: userId === profile.id ? null : profile.id,
         lastReadAt: now,
       })),
     );

@@ -19,7 +19,18 @@ import {
   X,
 } from 'lucide-react';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
-import { useGetProxyStatus, getGetProxyStatusQueryKey, useHealthCheck, getHealthCheckQueryKey, getGetMySocialProfileQueryKey, useGetMySocialProfile } from '@workspace/api-client-react';
+import {
+  getGetMySocialProfileQueryKey,
+  getGetProxyStatusQueryKey,
+  getHealthCheckQueryKey,
+  getListConversationsQueryKey,
+  getListGroupConversationsQueryKey,
+  useGetMySocialProfile,
+  useGetProxyStatus,
+  useHealthCheck,
+  useListConversations,
+  useListGroupConversations,
+} from '@workspace/api-client-react';
 import type { ProxyStatus } from '@workspace/api-client-react';
 import { ClerkProvider, useClerk, useUser } from '@clerk/react';
 import { publishableKeyFromHost } from '@clerk/react/internal';
@@ -460,6 +471,24 @@ function ProxyBrowser() {
   });
   const signedIn = Boolean(isSignedIn);
   const socialProfile = useGetMySocialProfile({ query: { queryKey: getGetMySocialProfileQueryKey(), enabled: signedIn, retry: false } });
+  const directConversations = useListConversations({
+    query: {
+      queryKey: getListConversationsQueryKey(),
+      enabled: signedIn,
+      refetchInterval: 12_000,
+      refetchIntervalInBackground: true,
+      refetchOnWindowFocus: true,
+    },
+  });
+  const groupConversations = useListGroupConversations({
+    query: {
+      queryKey: getListGroupConversationsQueryKey(),
+      enabled: signedIn,
+      refetchInterval: 12_000,
+      refetchIntervalInBackground: true,
+      refetchOnWindowFocus: true,
+    },
+  });
   const [tabs, setTabs] = useState<TabRecord[]>([{ id: '1', title: 'New Tab', url: '', pendingUrl: '', home: true }]);
   const [activeTabId, setActiveTabId] = useState('1');
   const [address, setAddress] = useState('');
@@ -473,12 +502,102 @@ function ProxyBrowser() {
   const [bootstrapError, setBootstrapError] = useState('');
   const [bootstrapState, setBootstrapState] = useState<'pending' | 'ready' | 'error'>('pending');
   const [socialOpen, setSocialOpen] = useState(false);
+  const [notificationTarget, setNotificationTarget] = useState<{
+    conversationId: string;
+    kind: 'direct' | 'group';
+    revision: number;
+  } | null>(null);
   const [proxyDiagnostics, setProxyDiagnostics] = useState<ProxyDiagnostic[]>([]);
   const iframeRefs = useRef<Record<string, HTMLIFrameElement | null>>({});
   const frames = useRef<Record<string, ProxyFrame>>({});
   const chatgptUndefinedRecovery = useRef<Record<string, boolean>>({});
   const nextTabId = useRef(2);
+  const notifiedMessageIds = useRef<Record<string, string>>({});
+  const notificationBaselineUserId = useRef<string | null>(null);
+  const notificationRevision = useRef(0);
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
+  useEffect(() => {
+    const userId = socialProfile.data?.id;
+    if (!signedIn || !userId) {
+      notifiedMessageIds.current = {};
+      notificationBaselineUserId.current = null;
+      return;
+    }
+    if (!directConversations.isSuccess || !groupConversations.isSuccess) return;
+
+    const latestMessages: Record<string, {
+      id: string;
+      senderId: string;
+      preview: string;
+      title: string;
+      kind: 'direct' | 'group';
+      conversationId: string;
+    }> = {};
+    for (const conversation of directConversations.data) {
+      if (!conversation.latestMessage) continue;
+      latestMessages[`direct:${conversation.id}`] = {
+        id: conversation.latestMessage.id,
+        senderId: conversation.latestMessage.senderId,
+        preview: conversation.latestMessage.content,
+        title: conversation.friend.displayName,
+        kind: 'direct',
+        conversationId: conversation.id,
+      };
+    }
+    for (const conversation of groupConversations.data) {
+      if (!conversation.latestMessage) continue;
+      latestMessages[`group:${conversation.id}`] = {
+        id: conversation.latestMessage.id,
+        senderId: conversation.latestMessage.sender.id,
+        preview: conversation.latestMessage.content,
+        title: `${conversation.latestMessage.sender.displayName} in ${conversation.name}`,
+        kind: 'group',
+        conversationId: conversation.id,
+      };
+    }
+
+    if (notificationBaselineUserId.current !== userId) {
+      notifiedMessageIds.current = Object.fromEntries(
+        Object.entries(latestMessages).map(([key, message]) => [key, message.id]),
+      );
+      notificationBaselineUserId.current = userId;
+      return;
+    }
+
+    for (const [key, message] of Object.entries(latestMessages)) {
+      const previousId = notifiedMessageIds.current[key];
+      notifiedMessageIds.current[key] = message.id;
+      if (previousId === message.id || message.senderId === userId) continue;
+      if (typeof Notification === 'undefined' || Notification.permission !== 'granted') continue;
+      if (!document.hidden && document.hasFocus()) continue;
+      const preview = message.preview.replace(/\s+/g, ' ').trim();
+      try {
+        const notification = new Notification(message.title, {
+          body: preview.length > 140 ? `${preview.slice(0, 137)}…` : preview,
+          tag: key,
+        });
+        notification.onclick = () => {
+          window.focus();
+          setSocialOpen(true);
+          setNotificationTarget({
+            conversationId: message.conversationId,
+            kind: message.kind,
+            revision: ++notificationRevision.current,
+          });
+          notification.close();
+        };
+      } catch {
+        // Permission can change between the check and construction.
+      }
+    }
+  }, [
+    directConversations.data,
+    directConversations.isSuccess,
+    groupConversations.data,
+    groupConversations.isSuccess,
+    signedIn,
+    socialProfile.data?.id,
+  ]);
   const recordProxyDiagnostic = useCallback((diagnostic: ProxyDiagnosticInput) => {
     const key = `${diagnostic.tabId}|${diagnostic.site}|${diagnostic.code}|${diagnostic.destination}`;
     setProxyDiagnostics((previous) => {
@@ -975,7 +1094,7 @@ function ProxyBrowser() {
           </>}
         </div>
       </aside>}
-      {socialOpen && <SocialPanel signedIn={signedIn} onClose={() => setSocialOpen(false)} onNavigate={(path) => { setSocialOpen(false); setLocation(path); }} />}
+      {socialOpen && <SocialPanel signedIn={signedIn} onClose={() => setSocialOpen(false)} onNavigate={(path) => { setSocialOpen(false); setLocation(path); }} notificationTarget={notificationTarget ?? undefined} />}
     </div>
   );
 }

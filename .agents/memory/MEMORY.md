@@ -1,1 +1,2 @@
 - [Scramjet startup lifecycle](scramjet-startup-lifecycle.md) — Load bootstrap only after API readiness and share one initialization promise per page.
+- [Portable chat data](portable-chat-data.md) — Keep profiles, friendships, group membership, and messages in server-side PostgreSQL that can follow project moves.
