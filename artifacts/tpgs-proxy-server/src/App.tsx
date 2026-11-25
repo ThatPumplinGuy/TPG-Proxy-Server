@@ -259,6 +259,64 @@ function createProxyNewTabPlugin(
   })();
 }
 
+function createGoogleSignInLayoutPlugin(
+  utils: RuntimeUtils,
+  getPageHost: () => string,
+): unknown {
+  return new (class extends utils.ManagedPlugin {
+    constructor() {
+      super('tpgs-google-sign-in-layout', []);
+    }
+
+    install(frame: unknown): void {
+      super.install(frame);
+      const layoutFrame = frame as { hooks: { init: { post: unknown } } };
+
+      this.tap(layoutFrame.hooks.init.post, (context) => {
+        const pageWindow = (context as { window: Window }).window;
+        const pageDocument = pageWindow.document;
+        if (getPageHost() !== 'accounts.google.com') return;
+
+        let fixed = false;
+        let observer: MutationObserver | null = null;
+        const fixFieldLayout = (): boolean => {
+          if (fixed || getPageHost() !== 'accounts.google.com') return fixed;
+          const input = pageDocument.querySelector<HTMLInputElement>(
+            '#identifierId, input[name="identifier"], input[autocomplete="username"]',
+          );
+          const form = input?.closest('form');
+          if (!input || !form) return false;
+
+          const inputHeight = input.getBoundingClientRect().height;
+          if (inputHeight <= 0) return false;
+
+          fixed = true;
+          for (let ancestor = input.parentElement; ancestor && ancestor !== form; ancestor = ancestor.parentElement) {
+            // Google currently stretches this field's wrappers to 500px. Reset
+            // only oversized ancestors inside the email form, leaving normal
+            // fields and all other sites untouched.
+            if (ancestor.getBoundingClientRect().height > Math.max(inputHeight * 2, 140)) {
+              ancestor.style.setProperty('height', 'auto', 'important');
+            }
+            if (ancestor.querySelector('a, button, [role="button"]')) break;
+          }
+          observer?.disconnect();
+          return true;
+        };
+
+        const mutationObserver = new MutationObserver(() => {
+          if (fixFieldLayout()) mutationObserver.disconnect();
+        });
+        observer = mutationObserver;
+        mutationObserver.observe(pageDocument.documentElement, { childList: true, subtree: true });
+        pageWindow.requestAnimationFrame(() => { fixFieldLayout(); });
+        pageWindow.setTimeout(() => { fixFieldLayout(); }, 300);
+        pageWindow.setTimeout(() => { fixFieldLayout(); }, 1000);
+      }, { after: ['event-handler'] });
+    }
+  })();
+}
+
 function createProxyDiagnosticsPlugin(
   utils: RuntimeUtils,
   tabId: string,
@@ -843,6 +901,7 @@ function ProxyBrowser() {
             escapedLinks,
             new utils.EventHandlerPlugin({ events: ['click', 'auxclick'] }),
             createProxyNewTabPlugin(utils, () => currentPageUrl, openProxyTabFromSite),
+            createGoogleSignInLayoutPlugin(utils, () => currentPageHost),
             diagnostics,
           ],
         });
