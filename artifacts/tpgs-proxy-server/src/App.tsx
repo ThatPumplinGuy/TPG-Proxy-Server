@@ -117,6 +117,31 @@ function resolveProxyNavigationUrl(value: unknown, base: string): string | null 
   }
 }
 
+function isAuthFlowUrl(value: string, base: string): boolean {
+  try {
+    const url = new URL(value, base);
+    const host = url.hostname.toLowerCase();
+    const authHosts = [
+      'google.com',
+      'microsoftonline.com',
+      'live.com',
+      'discord.com',
+      'spotify.com',
+      'proton.me',
+      'protonmail.com',
+      'openai.com',
+      'fandom.com',
+    ];
+    const knownAuthHost = authHosts.some((domain) => host === domain || host.endsWith(`.${domain}`));
+    const oauthParameters = url.searchParams.has('client_id')
+      && (url.searchParams.has('redirect_uri') || url.searchParams.has('response_type'));
+    const authPath = /(?:oauth|authoriz|sign[-_]?in|log[-_]?in|sso)/i.test(url.pathname);
+    return oauthParameters || (knownAuthHost && authPath);
+  } catch {
+    return false;
+  }
+}
+
 function displayRequestDestination(destination: string): string {
   if (destination === 'document') return 'page';
   if (destination === 'iframe' || destination === 'frame') return 'embedded page';
@@ -201,6 +226,9 @@ function createProxyNewTabPlugin(
 
             const destination = resolveProxyNavigationUrl(anchor.href, getPageUrl());
             if (destination === null) return;
+            // Keep provider sign-in links on Scramjet's native popup/navigation
+            // path. OAuth pages may depend on window.opener and a real popup handle.
+            if (isAuthFlowUrl(destination, getPageUrl())) return;
             event.preventDefault();
             event.stopPropagation();
             event.stopImmediatePropagation();
@@ -224,37 +252,8 @@ function createProxyNewTabPlugin(
         });
         observer.observe(frameWindow.document, { childList: true, subtree: true });
 
-        const originalOpen = frameWindow.open.bind(frameWindow);
-        const wrappedOpen = ((url?: string | URL, target?: string, features?: string) => {
-          const targetName = (target || '').trim().toLowerCase();
-          const opensNewContext = !targetName
-            || targetName === '_blank'
-            || (!specialTargets.has(targetName) && targetName !== frameWindow.name.toLowerCase());
-          if (!opensNewContext) return originalOpen(url, target, features);
-
-          if (url === undefined || url === null || String(url).trim() === '') {
-            onNewTab('');
-            return null;
-          }
-          const destination = resolveProxyNavigationUrl(url, getPageUrl());
-          if (destination === null) return originalOpen(url, target, features);
-          onNewTab(destination);
-          return null;
-        }) as typeof frameWindow.open;
-
-        try {
-          Object.defineProperty(frameWindow, 'open', {
-            configurable: true,
-            writable: true,
-            value: wrappedOpen,
-          });
-        } catch {
-          try {
-            frameWindow.open = wrappedOpen;
-          } catch {
-            // The browser may expose window.open as a non-configurable property.
-          }
-        }
+        // Do not replace window.open here. Sign-in SDKs use its returned
+        // WindowProxy and window.opener/postMessage to complete OAuth flows.
       }, { after: ['event-handler'] });
     }
   })();
@@ -830,15 +829,16 @@ function ProxyBrowser() {
         const escapedLinks = new utils.CatchEscapedLinksPlugin(
           (url) => new URL(`/?goto=${encodeURIComponent(url.href)}`, window.location.origin),
         );
-        const eventHandler = new utils.EventHandlerPlugin({ events: ['click', 'auxclick'] });
-        const inAppNewTabs = createProxyNewTabPlugin(utils, () => currentPageUrl, openProxyTabFromSite);
         const diagnostics = createProxyDiagnosticsPlugin(utils, tab.id, () => currentPageHost, recordProxyDiagnostic);
         const frame = controller.createFrame(element, {
-          // The bundled HTTP cache plugin expects a response conversion API
-          // that is not exposed by the controller runtime shipped by bootstrap.
-          // Its response hook throws before the page can render, so leave caching
-          // to the browser/runtime until those package versions are compatible.
-          plugins: [watcher, escapedLinks, eventHandler, inAppNewTabs, diagnostics],
+          // Sign-in popups need Scramjet's native window.open behavior and handle.
+          plugins: [
+            watcher,
+            escapedLinks,
+            new utils.EventHandlerPlugin({ events: ['click', 'auxclick'] }),
+            createProxyNewTabPlugin(utils, () => currentPageUrl, openProxyTabFromSite),
+            diagnostics,
+          ],
         });
         frames.current[tab.id] = frame;
         if (tab.pendingUrl) {
@@ -866,11 +866,11 @@ function ProxyBrowser() {
     delete chatgptUndefinedRecovery.current[tabId];
     const title = domainOf(url) || 'Loading…';
     setFrameError('');
+    const frame = frames.current[tabId];
     setTabs((previous) => previous.map((tab) => tab.id === tabId
-      ? { ...tab, url, title, home: false, pendingUrl: frames.current[tabId] ? '' : url }
+      ? { ...tab, url, title, home: false, pendingUrl: frame ? '' : url }
       : tab));
     if (tabId === activeTabId) setAddress(url);
-    const frame = frames.current[tabId];
     if (frame) {
       try {
         const result = frame.go(url);
