@@ -86,7 +86,6 @@ type RuntimeEventHandler = RuntimeManagedPlugin & {
 type RuntimeUtils = {
   UrlWatcherPlugin: new (callback: (url: string) => void) => unknown;
   CatchEscapedLinksPlugin: new (callback: (url: URL) => URL) => unknown;
-  HttpCachePlugin: new () => unknown;
   ManagedPlugin: new (name: string, dependencies: string[]) => RuntimeManagedPlugin;
   EventHandlerPlugin: new (options?: { events?: string[] }) => RuntimeEventHandler;
 };
@@ -777,7 +776,11 @@ function ProxyBrowser() {
         const inAppNewTabs = createProxyNewTabPlugin(utils, () => currentPageUrl, openProxyTabFromSite);
         const diagnostics = createProxyDiagnosticsPlugin(utils, tab.id, () => currentPageHost, recordProxyDiagnostic);
         const frame = controller.createFrame(element, {
-          plugins: [new utils.HttpCachePlugin(), watcher, escapedLinks, eventHandler, inAppNewTabs, diagnostics],
+          // The bundled HTTP cache plugin expects a response conversion API
+          // that is not exposed by the controller runtime shipped by bootstrap.
+          // Its response hook throws before the page can render, so leave caching
+          // to the browser/runtime until those package versions are compatible.
+          plugins: [watcher, escapedLinks, eventHandler, inAppNewTabs, diagnostics],
         });
         frames.current[tab.id] = frame;
         if (tab.pendingUrl) {
