@@ -876,7 +876,16 @@ function ProxyBrowser() {
             try {
               const document = element.contentDocument;
               const challengeText = `${document?.title || ''}\n${document?.body?.innerText?.slice(0, 1600) || ''}`.toLowerCase();
-              if (/just a moment|performing security verification|verify (that )?you are human|checking your browser/.test(challengeText)) {
+              if (currentPageHost === 'accounts.google.com'
+                && /this browser or app may not be secure|try using a different browser/.test(challengeText)) {
+                recordProxyDiagnostic({
+                  tabId: tab.id,
+                  site: currentPageHost,
+                  code: 'Provider sign-in blocked',
+                  destination: 'document',
+                  message: 'Google refused this proxied browser session. The proxy cannot bypass this provider security check.',
+                });
+              } else if (/just a moment|performing security verification|verify (that )?you are human|checking your browser/.test(challengeText)) {
                 recordProxyDiagnostic({
                   tabId: tab.id,
                   site: currentPageHost,
@@ -1173,7 +1182,7 @@ function ProxyBrowser() {
         <div className="drawer-content">
           <div className="drawer-header"><h2>{drawer === 'settings' ? 'Settings' : drawer === 'quick' ? 'Quick Access' : 'Proxy Diagnostics'}</h2><button className="chrome-icon" type="button" aria-label="Close panel" data-testid="button-close-drawer" onClick={() => setDrawer(null)}><X size={17} /></button></div>
           {drawer === 'diagnostics' ? <>
-            <p className="panel-copy">Recent request failures and upstream HTTP errors. Only the site host, error type, and request type are shown; paths and query strings are not recorded.</p>
+            <p className="panel-copy">Recent request failures, upstream HTTP errors, and detected provider sign-in refusals. Only the site host, error type, and request type are shown; paths and query strings are not recorded.</p>
             {proxyDiagnostics.length === 0 ? (
               <div className="extension-note" data-testid="text-diagnostics-empty">
                 No request errors have been captured. Security or anti-bot pages that return HTTP 200 may not appear here; detection is best-effort.
