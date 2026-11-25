@@ -136,7 +136,9 @@ function isAuthFlowUrl(value: string, base: string): boolean {
     const oauthParameters = url.searchParams.has('client_id')
       && (url.searchParams.has('redirect_uri') || url.searchParams.has('response_type'));
     const authPath = /(?:oauth|authoriz|sign[-_]?in|log[-_]?in|sso)/i.test(url.pathname);
-    return oauthParameters || (knownAuthHost && authPath);
+    const microsoftSessionCheck = host === 'login.live.com'
+      && /^\/(?:me\.htm|ppsecure\/post\.srf)$/i.test(url.pathname);
+    return oauthParameters || microsoftSessionCheck || (knownAuthHost && authPath);
   } catch {
     return false;
   }
@@ -313,6 +315,87 @@ function createGoogleSignInLayoutPlugin(
         pageWindow.setTimeout(() => { fixFieldLayout(); }, 300);
         pageWindow.setTimeout(() => { fixFieldLayout(); }, 1000);
       }, { after: ['event-handler'] });
+    }
+  })();
+}
+
+function createProviderFetchCompatibilityPlugin(
+  utils: RuntimeUtils,
+  getPageHost: () => string,
+): unknown {
+  return new (class extends utils.ManagedPlugin {
+    constructor() {
+      super('tpgs-provider-fetch-compatibility', []);
+    }
+
+    install(frame: unknown): void {
+      super.install(frame);
+      const compatibilityFrame = frame as { hooks: { init: { post: unknown } } };
+
+      this.tap(compatibilityFrame.hooks.init.post, (context) => {
+        const host = getPageHost();
+        const supportedHost = host === 'open.spotify.com'
+          || host === 'login.microsoftonline.com'
+          || host.endsWith('.microsoftonline.com')
+          || host === 'login.live.com'
+          || host.endsWith('.live.com');
+        if (!supportedHost) return;
+
+        const pageWindow = (context as { window: Window }).window;
+        const pageRuntime = pageWindow as Window & typeof globalThis;
+        const pageDocument = pageWindow.document;
+
+        type RuntimeUrlClient = {
+          context?: { prefix?: { href?: string } };
+          unrewriteUrl?: (url: string) => string;
+        };
+        const runtimeClient = Object.getOwnPropertySymbols(pageDocument)
+          .map((symbol) => (pageDocument as unknown as Record<symbol, unknown>)[symbol])
+          .find((value): value is RuntimeUrlClient => {
+            const candidate = value as RuntimeUrlClient | null;
+            return typeof candidate?.unrewriteUrl === 'function'
+              && typeof candidate.context?.prefix?.href === 'string';
+          });
+        const proxyPrefix = runtimeClient?.context?.prefix?.href;
+
+        if (!runtimeClient?.unrewriteUrl || !proxyPrefix) return;
+
+        const originalFetch = pageWindow.fetch;
+        const proxyOrigin = new pageRuntime.URL(proxyPrefix).origin;
+        pageWindow.fetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+          let inputUrl: string | null = null;
+          if (typeof input === 'string') inputUrl = input;
+          else if (input instanceof pageRuntime.URL) inputUrl = input.href;
+          else if (input instanceof pageRuntime.Request) inputUrl = input.url;
+
+          // Some provider requests feed a Scramjet URL back into fetch. Unwrap
+          // only this frame's exact proxy prefix before Scramjet processes it
+          // again; the same-origin request guard remains in force.
+          if (!inputUrl?.startsWith(proxyPrefix)) {
+            return originalFetch.call(pageWindow, input, init);
+          }
+
+          try {
+            const remoteUrl = runtimeClient.unrewriteUrl!(inputUrl);
+            const parsedRemote = new pageRuntime.URL(remoteUrl);
+            if (
+              (parsedRemote.protocol !== 'http:' && parsedRemote.protocol !== 'https:')
+              || parsedRemote.origin === proxyOrigin
+            ) {
+              return originalFetch.call(pageWindow, input, init);
+            }
+
+            const normalizedInput = input instanceof pageRuntime.Request
+              ? new pageRuntime.Request(parsedRemote.href, input as unknown as RequestInit)
+              : input instanceof pageRuntime.URL
+                ? new pageRuntime.URL(parsedRemote.href)
+                : parsedRemote.href;
+            return originalFetch.call(pageWindow, normalizedInput, init);
+          } catch {
+            return originalFetch.call(pageWindow, input, init);
+          }
+        };
+      });
     }
   })();
 }
@@ -911,6 +994,7 @@ function ProxyBrowser() {
             new utils.EventHandlerPlugin({ events: ['click', 'auxclick'] }),
             createProxyNewTabPlugin(utils, () => currentPageUrl, openProxyTabFromSite),
             createGoogleSignInLayoutPlugin(utils, () => currentPageHost),
+            createProviderFetchCompatibilityPlugin(utils, () => currentPageHost),
             diagnostics,
           ],
         });

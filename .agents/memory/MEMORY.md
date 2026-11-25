@@ -1,3 +1,4 @@
 - [Scramjet startup lifecycle](scramjet-startup-lifecycle.md) — Load bootstrap only after API readiness and share one initialization promise per page.
 - [Scramjet auth popups](scramjet-auth-popups.md) — Preserve Scramjet's native `window.open` rewriting and popup handle for OAuth callbacks.
+- [Scramjet double-rewrite handling](scramjet-double-rewrite-handling.md) — Unwrap only a current frame's exact proxy prefix before reprocessing an already-proxied fetch URL.
 - [Portable chat data](portable-chat-data.md) — Keep profiles, friendships, group membership, and messages in server-side PostgreSQL that can follow project moves.
