@@ -50,6 +50,7 @@ type BookmarkEntry = {
   children?: BookmarkEntry[];
 };
 type SearchEngine = { label: string; url: string };
+type SiteShortcut = { name: string; domain: string; url?: string };
 type TabRecord = { id: string; title: string; url: string; pendingUrl: string; home: boolean };
 type ProxyFrame = {
   go: (url: string) => Promise<void> | void;
@@ -421,14 +422,14 @@ const SEARCH_ENGINES: SearchEngine[] = [
   { label: 'DuckDuckGo', url: 'https://duckduckgo.com/?q=' },
   { label: 'Bing', url: 'https://www.bing.com/search?q=' },
 ];
-const QUICK_LINKS = [
+const QUICK_LINKS: SiteShortcut[] = [
   { name: 'Icon Stories', domain: 'icon-stories.fandom.com' },
   { name: 'ChatGPT', domain: 'chatgpt.com' },
   { name: 'YouTube', domain: 'youtube.com' },
   { name: 'Google', domain: 'google.com' },
 ];
-const FAVORITES = [
-  { name: 'Xbox Play', domain: 'xbox.com' },
+const FAVORITES: SiteShortcut[] = [
+  { name: 'Xbox Play', domain: 'xbox.com', url: 'https://www.xbox.com/play' },
   { name: 'Discord', domain: 'discord.com' },
   { name: 'Spotify', domain: 'spotify.com' },
   { name: 'Proton Mail', domain: 'proton.me' },
@@ -966,9 +967,9 @@ function ProxyBrowser() {
     : runtimeState === 'error' ? (bootstrapError || runtimeMessage || 'ScramJet Ultra could not initialize. Check server logs and network access.')
     : 'Waiting for the ScramJet Ultra runtime to initialize.';
 
-  const renderSites = (sites: typeof QUICK_LINKS, tabId: string, key: string) => sites.map((site) => (
+  const renderSites = (sites: SiteShortcut[], tabId: string, key: string) => sites.map((site) => (
     <button className="site-card" key={`${key}-${site.domain}`} type="button" data-testid={`button-shortcut-${site.domain}`}
-      onClick={() => navigateTab(tabId, `https://${site.domain}`)}>
+      onClick={() => navigateTab(tabId, site.url || `https://${site.domain}`)}>
       <span className="site-icon">
         <img src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(site.domain)}&sz=64`} alt="" onError={(event) => event.currentTarget.remove()} />
       </span>
