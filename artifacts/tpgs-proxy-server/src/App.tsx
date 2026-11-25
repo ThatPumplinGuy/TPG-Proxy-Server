@@ -305,14 +305,20 @@ function createProxyDiagnosticsPlugin(
         const destination = requestContext.rawrequest?.destination || 'resource';
         if (!importantDestinations.has(destination)) return;
         const errorName = requestContext.error instanceof Error ? requestContext.error.name : '';
+        const errorMessage = requestContext.error instanceof Error
+          ? requestContext.error.message
+          : String(requestContext.error ?? '');
         if (errorName === 'AbortError') return;
+        const tlsFailure = /\bssl\b|\btls\b|certificate|handshake/i.test(errorMessage);
 
         report({
           tabId,
           site: getPageHost(),
-          code: 'Request failed',
+          code: tlsFailure ? 'TLS connection failed' : 'Request failed',
           destination: displayRequestDestination(destination),
-          message: errorName === 'TypeError'
+          message: tlsFailure
+            ? 'The encrypted connection to the site could not be established. TLS and certificate checks remain enabled.'
+            : errorName === 'TypeError'
             ? 'No HTTP response was received. This may be a site or proxy network failure.'
             : 'The request ended before an HTTP response was received.',
         });
