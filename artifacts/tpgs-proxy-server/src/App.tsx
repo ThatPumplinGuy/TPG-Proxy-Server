@@ -73,7 +73,7 @@ type ProxyDiagnostic = ProxyDiagnosticInput & {
   lastSeen: number;
 };
 type DiagnosticFrame = {
-  hooks: { error: { request: unknown } };
+  hooks: { init: { post: unknown }; error: { request: unknown } };
   fetchHandler: { hooks: { fetch: { preresponse: unknown } } };
 };
 type RuntimeManagedPlugin = {
@@ -121,6 +121,41 @@ function displayRequestDestination(destination: string): string {
   if (destination === 'iframe' || destination === 'frame') return 'embedded page';
   if (destination === 'empty') return 'fetch/XHR';
   return destination;
+}
+
+function classifyPageFailure(
+  value: unknown,
+  target?: EventTarget | null,
+): { code: string; destination: string; message: string } | null {
+  const message = value instanceof Error
+    ? value.message
+    : typeof value === 'string' ? value : '';
+  const normalized = message.toLowerCase();
+  if (normalized.includes('attempted to fetch from same origin')) {
+    return {
+      code: 'Origin safety check',
+      destination: 'fetch/XHR',
+      message: 'Scramjet stopped a request that crossed its same-origin safety boundary. This protection stays enabled.',
+    };
+  }
+  if (normalized.includes('integrity') || normalized.includes('digest')) {
+    return {
+      code: 'Resource integrity check',
+      destination: 'script/style',
+      message: 'The site rejected a proxied script or stylesheet because its integrity check did not match.',
+    };
+  }
+
+  const element = target as { tagName?: string; integrity?: string } | null | undefined;
+  if (element?.integrity && (element.tagName === 'LINK' || element.tagName === 'SCRIPT')) {
+    return {
+      code: 'Resource integrity check',
+      destination: element.tagName === 'LINK' ? 'style' : 'script',
+      message: 'The site rejected a proxied resource because its integrity check did not match.',
+    };
+  }
+
+  return null;
 }
 
 function createProxyNewTabPlugin(
@@ -239,6 +274,28 @@ function createProxyDiagnosticsPlugin(
       super.install(frame);
       const diagnosticFrame = frame as DiagnosticFrame;
       const importantDestinations = new Set(['document', 'iframe', 'frame', 'script', 'empty']);
+
+      this.tap(diagnosticFrame.hooks.init.post, (context) => {
+        const pageWindow = (context as { window: Window }).window;
+        pageWindow.addEventListener('error', (event) => {
+          const failure = classifyPageFailure(event.message, event.target);
+          if (!failure) return;
+          report({
+            tabId,
+            site: getPageHost(),
+            ...failure,
+          });
+        }, true);
+        pageWindow.addEventListener('unhandledrejection', (event) => {
+          const failure = classifyPageFailure(event.reason);
+          if (!failure) return;
+          report({
+            tabId,
+            site: getPageHost(),
+            ...failure,
+          });
+        });
+      });
 
       this.tap(diagnosticFrame.hooks.error.request, (context) => {
         const requestContext = context as {
@@ -902,12 +959,12 @@ function ProxyBrowser() {
   }, [navigateTab]);
 
   const runtimeLabel = runtimeState === 'ready'
-    ? 'Proxy Runtime Ready'
-    : runtimeState === 'error' ? 'Proxy Runtime Unavailable' : 'Starting Proxy Runtime…';
+    ? 'ScramJet Ultra Ready'
+    : runtimeState === 'error' ? 'ScramJet Ultra Unavailable' : 'Starting ScramJet Ultra…';
   const detail = runtimeState === 'ready'
-    ? `Server bootstrap is ready. Site compatibility varies.${proxyQuery.data?.wispPath ? ` Wisp: ${proxyQuery.data.wispPath}` : ''}`
-    : runtimeState === 'error' ? (bootstrapError || runtimeMessage || 'The server could not initialize Scramjet. Check server logs and network access.')
-    : 'Waiting for the Scramjet server bootstrap.';
+    ? `Scramjet is ready with request diagnostics enabled. Some sites restrict proxy traffic.${proxyQuery.data?.wispPath ? ` Wisp: ${proxyQuery.data.wispPath}` : ''}`
+    : runtimeState === 'error' ? (bootstrapError || runtimeMessage || 'ScramJet Ultra could not initialize. Check server logs and network access.')
+    : 'Waiting for the ScramJet Ultra runtime to initialize.';
 
   const renderSites = (sites: typeof QUICK_LINKS, tabId: string, key: string) => sites.map((site) => (
     <button className="site-card" key={`${key}-${site.domain}`} type="button" data-testid={`button-shortcut-${site.domain}`}
@@ -1013,7 +1070,7 @@ function ProxyBrowser() {
                   <div className={`proxy-status${runtimeState === 'ready' ? ' is-ready' : runtimeState === 'error' ? ' is-error' : ''}`} data-testid="status-proxy-runtime">
                     <span className="status-dot" /><span className="status-label">{runtimeLabel}</span>
                   </div>
-                  <p className="status-sub">Scramjet browser · runtime status shown honestly</p>
+                  <p className="status-sub">ScramJet Ultra · compatibility diagnostics enabled</p>
                 </div>
                 <form className="home-search-form" autoComplete="off" onSubmit={(event) => { event.preventDefault(); const input = event.currentTarget.elements.namedItem('home-search') as HTMLInputElement; navigateTab(tab.id, input.value); }}>
                   <Search aria-hidden="true" />
