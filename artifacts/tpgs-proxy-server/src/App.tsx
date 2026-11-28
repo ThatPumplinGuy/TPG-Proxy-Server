@@ -41,6 +41,11 @@ import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { SocialPanel } from '@/components/social-panel';
 import { AccountPage } from '@/components/account-page';
+import {
+  loadAdBlockEnabled,
+  saveAdBlockEnabled,
+  shouldBlockAdRequest,
+} from '@/lib/ad-blocking';
 
 type BookmarkEntry = {
   id: string;
@@ -400,6 +405,39 @@ function createProviderFetchCompatibilityPlugin(
   })();
 }
 
+function createAdBlockingPlugin(utils: RuntimeUtils, isEnabled: () => boolean): unknown {
+  return new (class extends utils.ManagedPlugin {
+    constructor() {
+      super('tpgs-optional-ad-blocking', []);
+    }
+
+    install(frame: unknown): void {
+      super.install(frame);
+      const requestFrame = frame as {
+        fetchHandler: { hooks: { fetch: { request: unknown } } };
+      };
+
+      this.tap(requestFrame.fetchHandler.hooks.fetch.request, (context, props) => {
+        if (!isEnabled()) return;
+
+        const requestContext = context as {
+          parsed?: { url?: unknown; destination?: string };
+        };
+        const parsedUrl = requestContext.parsed?.url;
+        if (!parsedUrl || !shouldBlockAdRequest(
+          String(parsedUrl),
+          requestContext.parsed?.destination || '',
+        )) return;
+
+        const requestProps = props as { earlyResponse?: Response };
+        if (!requestProps.earlyResponse) {
+          requestProps.earlyResponse = new Response(null, { status: 204 });
+        }
+      });
+    }
+  })();
+}
+
 function createProxyDiagnosticsPlugin(
   utils: RuntimeUtils,
   tabId: string,
@@ -697,6 +735,8 @@ function ProxyBrowser() {
   const [address, setAddress] = useState('');
   const [bookmarks, setBookmarks] = useState<BookmarkEntry[]>(loadBookmarks);
   const [searchEngine, setSearchEngine] = useState(loadSearchEngine);
+  const [adBlockEnabled, setAdBlockEnabled] = useState(loadAdBlockEnabled);
+  const adBlockEnabledRef = useRef(adBlockEnabled);
   const [accent, setAccent] = useState(() => localStorage.getItem(ACCENT_KEY) || '#00f58a');
   const [drawer, setDrawer] = useState<'settings' | 'quick' | 'diagnostics' | null>(null);
   const [openFolder, setOpenFolder] = useState<string | null>(null);
@@ -995,6 +1035,7 @@ function ProxyBrowser() {
             createProxyNewTabPlugin(utils, () => currentPageUrl, openProxyTabFromSite),
             createGoogleSignInLayoutPlugin(utils, () => currentPageHost),
             createProviderFetchCompatibilityPlugin(utils, () => currentPageHost),
+            createAdBlockingPlugin(utils, () => adBlockEnabledRef.current),
             diagnostics,
           ],
         });
@@ -1248,7 +1289,7 @@ function ProxyBrowser() {
                 <p className="usage-note">A proxy changes how requests are routed; it does not make browsing anonymous. Avoid entering sensitive credentials.</p>
               </div>
             </div>
-            <iframe ref={(element) => { iframeRefs.current[tab.id] = element; }} className={`proxy-frame${tab.home ? '' : ' visible'}`} title="Proxied website" referrerPolicy="no-referrer" data-testid={`frame-proxy-${tab.id}`} />
+            <iframe ref={(element) => { iframeRefs.current[tab.id] = element; }} className={`proxy-frame${tab.home ? '' : ' visible'}`} title="Proxied website" referrerPolicy="no-referrer" allow="fullscreen; picture-in-picture; encrypted-media" data-testid={`frame-proxy-${tab.id}`} />
           </section>
         ))}
       </main>
@@ -1287,6 +1328,30 @@ function ProxyBrowser() {
             <section className="settings-section">
               <h3>Search Engine</h3>
               <div className="engine-list">{SEARCH_ENGINES.map((engine) => <button key={engine.url} className={`engine-option${searchEngine === engine.url ? ' active' : ''}`} type="button" data-testid={`button-search-engine-${engine.label.toLowerCase()}`} onClick={() => setSearchEngine(engine.url)}>{engine.label}</button>)}</div>
+            </section>
+            <section className="settings-section">
+              <h3>Privacy &amp; Media</h3>
+              <label className="setting-toggle-row">
+                <span className="setting-toggle-copy">
+                  <strong>Block known ads</strong>
+                  <small id="text-ad-block-description">Filters a small list of ad requests on pages opened here. Some sites may need this off.</small>
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  aria-label="Block known ads on proxied pages"
+                  aria-describedby="text-ad-block-description"
+                  checked={adBlockEnabled}
+                  data-testid="input-ad-block-enabled"
+                  onChange={(event) => {
+                    const enabled = event.target.checked;
+                    adBlockEnabledRef.current = enabled;
+                    setAdBlockEnabled(enabled);
+                    saveAdBlockEnabled(enabled);
+                  }}
+                />
+              </label>
+              <p className="setting-note" data-testid="text-ad-block-scope">This setting only affects pages loaded in ScramJet Ultra. Video and login hosts are kept out of the built-in block list.</p>
             </section>
             <section className="settings-section">
               <h3>Accent Color</h3>
