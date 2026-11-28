@@ -6,17 +6,19 @@ import {
   ArrowRight,
   ArrowUpRight,
   ChevronDown,
+  ChevronRight,
   Circle,
   FolderPlus,
   LoaderCircle,
+  MessageCircle,
   Music2,
   Plus,
-  Play,
   Puzzle,
   RefreshCw,
   Search,
   Settings2,
   Star,
+  Square,
   UserRound,
   X,
 } from 'lucide-react';
@@ -39,6 +41,8 @@ import { publishableKeyFromHost } from '@clerk/react/internal';
 import { shadcn } from '@clerk/themes';
 import { Route, Router as WouterRouter, Switch, useLocation } from 'wouter';
 import { ErrorBoundary } from '@/components/error-boundary';
+import { EXTENSION_CATALOG, EXTENSIONS_STORAGE_KEY, ExtensionStore, loadInstalledExtensions } from '@/components/extension-store';
+import type { ExtensionId } from '@/components/extension-store';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { SocialPanel } from '@/components/social-panel';
@@ -66,8 +70,9 @@ type FolderDialogState =
   | { mode: 'create' }
   | ({ mode: 'actions' | 'rename' | 'delete' } & BookmarkDialogTarget);
 type SearchEngine = { label: string; url: string };
+type ToolbarControlVisibility = { extensions: boolean; diagnostics: boolean };
 type SiteShortcut = { name: string; domain: string; url?: string };
-type TabRecord = { id: string; title: string; url: string; pendingUrl: string; home: boolean };
+type TabRecord = { id: string; title: string; url: string; pendingUrl: string; home: boolean; favicon?: string; faviconFallback?: string };
 type ProxyFrame = {
   go: (url: string) => Promise<void> | void;
   back: () => void;
@@ -632,7 +637,21 @@ const FAVORITES: SiteShortcut[] = [
 const BOOKMARK_KEY = 'wpv_bookmarks_v2';
 const ENGINE_KEY = 'wpv_search_engine_v2';
 const ACCENT_KEY = 'wpv_accent_v2';
+const TOOLBAR_VISIBILITY_KEY = 'wpv_toolbar_visibility_v1';
 const DEFAULT_SPOTIFY_ITEM_URL = 'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M';
+const DEFAULT_TOOLBAR_VISIBILITY: ToolbarControlVisibility = { extensions: true, diagnostics: true };
+const SITE_NAME_OVERRIDES: Array<[string, string]> = [
+  ['spotify.com', 'Spotify'],
+  ['discord.com', 'Discord'],
+  ['youtube.com', 'YouTube'],
+  ['google.com', 'Google'],
+  ['chatgpt.com', 'ChatGPT'],
+  ['microsoft.com', 'Microsoft'],
+  ['microsoftonline.com', 'Microsoft'],
+  ['proton.me', 'Proton Mail'],
+  ['bflix.se', 'Bflix'],
+  ['fandom.com', 'Fandom'],
+];
 
 function spotifyEmbedUrlFromUrl(value: string): string | null {
   try {
@@ -649,6 +668,18 @@ function spotifyEmbedUrlFromUrl(value: string): string | null {
 function loadSearchEngine(): string {
   const saved = localStorage.getItem(ENGINE_KEY);
   return SEARCH_ENGINES.find((engine) => engine.url === saved)?.url || SEARCH_ENGINES[0].url;
+}
+
+function loadToolbarVisibility(): ToolbarControlVisibility {
+  try {
+    const value = JSON.parse(localStorage.getItem(TOOLBAR_VISIBILITY_KEY) || 'null') as Partial<ToolbarControlVisibility> | null;
+    return {
+      extensions: typeof value?.extensions === 'boolean' ? value.extensions : true,
+      diagnostics: typeof value?.diagnostics === 'boolean' ? value.diagnostics : true,
+    };
+  } catch {
+    return DEFAULT_TOOLBAR_VISIBILITY;
+  }
 }
 
 function loadBookmarks(): BookmarkEntry[] {
@@ -674,6 +705,27 @@ function domainOf(value: string) {
     return new URL(value).hostname.replace(/^www\./, '');
   } catch {
     return value;
+  }
+}
+
+function siteNameFromUrl(value: string) {
+  try {
+    const hostname = new URL(value).hostname.toLowerCase().replace(/^www\./, '');
+    const known = SITE_NAME_OVERRIDES.find(([domain]) => hostname === domain || hostname.endsWith(`.${domain}`));
+    if (known) return known[1];
+    const label = hostname.split('.')[0].replace(/[-_]+/g, ' ');
+    return label.replace(/\b\w/g, (character) => character.toUpperCase()) || 'Web page';
+  } catch {
+    return 'Web page';
+  }
+}
+
+function faviconFallbackFromUrl(value: string) {
+  try {
+    const hostname = new URL(value).hostname;
+    return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(hostname)}&sz=64`;
+  } catch {
+    return '';
   }
 }
 
@@ -761,14 +813,19 @@ function ProxyBrowser() {
   const [folderDialog, setFolderDialog] = useState<FolderDialogState | null>(null);
   const [folderNameDraft, setFolderNameDraft] = useState('');
   const [searchEngine, setSearchEngine] = useState(loadSearchEngine);
+  const [toolbarVisibility, setToolbarVisibility] = useState(loadToolbarVisibility);
   const [adBlockEnabled, setAdBlockEnabled] = useState(loadAdBlockEnabled);
   const adBlockEnabledRef = useRef(adBlockEnabled);
   const [accent, setAccent] = useState(() => localStorage.getItem(ACCENT_KEY) || '#00f58a');
-  const [drawer, setDrawer] = useState<'settings' | 'extensions' | 'diagnostics' | null>(null);
+  const [drawer, setDrawer] = useState<'settings' | 'extension-store' | 'diagnostics' | null>(null);
+  const [installedExtensions, setInstalledExtensions] = useState<ExtensionId[]>(loadInstalledExtensions);
+  const [extensionsPopupOpen, setExtensionsPopupOpen] = useState(false);
   const [spotifyMiniPlayerOpen, setSpotifyMiniPlayerOpen] = useState(false);
+  const [spotifyPlayerInitialized, setSpotifyPlayerInitialized] = useState(false);
   const [spotifyPlayerSource, setSpotifyPlayerSource] = useState(DEFAULT_SPOTIFY_ITEM_URL);
   const [spotifyLinkDraft, setSpotifyLinkDraft] = useState(DEFAULT_SPOTIFY_ITEM_URL);
   const [spotifyLinkError, setSpotifyLinkError] = useState('');
+  const [discordMiniPanelOpen, setDiscordMiniPanelOpen] = useState(false);
   const [openFolder, setOpenFolder] = useState<string | null>(null);
   const [controller, setController] = useState<ScramjetController | null>(null);
   const [frameError, setFrameError] = useState('');
@@ -782,6 +839,10 @@ function ProxyBrowser() {
   } | null>(null);
   const [proxyDiagnostics, setProxyDiagnostics] = useState<ProxyDiagnostic[]>([]);
   const folderCreateButtonRef = useRef<HTMLButtonElement>(null);
+  const extensionsButtonRef = useRef<HTMLButtonElement>(null);
+  const extensionsPopupRef = useRef<HTMLDivElement>(null);
+  const spotifyPlayerPopupRef = useRef<HTMLElement>(null);
+  const discordMiniPanelRef = useRef<HTMLElement>(null);
   const iframeRefs = useRef<Record<string, HTMLIFrameElement | null>>({});
   const frames = useRef<Record<string, ProxyFrame>>({});
   const chatgptUndefinedRecovery = useRef<Record<string, boolean>>({});
@@ -903,10 +964,11 @@ function ProxyBrowser() {
     setFrameError('');
     setTabs((previous) => [...previous, {
       id,
-      title: domainOf(url) || 'Loading…',
+      title: siteNameFromUrl(url),
       url,
       pendingUrl: url,
       home: false,
+      faviconFallback: faviconFallbackFromUrl(url),
     }]);
     setActiveTabId(id);
     setAddress(url);
@@ -937,11 +999,46 @@ function ProxyBrowser() {
     localStorage.setItem(ENGINE_KEY, searchEngine);
   }, [searchEngine]);
   useEffect(() => {
+    localStorage.setItem(TOOLBAR_VISIBILITY_KEY, JSON.stringify(toolbarVisibility));
+  }, [toolbarVisibility]);
+  useEffect(() => {
     localStorage.setItem(BOOKMARK_KEY, JSON.stringify(bookmarks));
   }, [bookmarks]);
   useEffect(() => {
+    localStorage.setItem(EXTENSIONS_STORAGE_KEY, JSON.stringify(installedExtensions));
+  }, [installedExtensions]);
+  useEffect(() => {
     setAddress(activeTab?.url || '');
   }, [activeTabId, activeTab?.url]);
+
+  useEffect(() => {
+    if (!extensionsPopupOpen && !spotifyMiniPlayerOpen && !discordMiniPanelOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!(event.target instanceof Node)) return;
+      const target = event.target;
+      if (extensionsPopupOpen
+        && !extensionsPopupRef.current?.contains(target)
+        && !extensionsButtonRef.current?.contains(target)) setExtensionsPopupOpen(false);
+      if (spotifyMiniPlayerOpen
+        && !spotifyPlayerPopupRef.current?.contains(target)
+        && !extensionsButtonRef.current?.contains(target)) setSpotifyMiniPlayerOpen(false);
+      if (discordMiniPanelOpen
+        && !discordMiniPanelRef.current?.contains(target)
+        && !extensionsButtonRef.current?.contains(target)) setDiscordMiniPanelOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setExtensionsPopupOpen(false);
+      setSpotifyMiniPlayerOpen(false);
+      setDiscordMiniPanelOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [extensionsPopupOpen, spotifyMiniPlayerOpen, discordMiniPanelOpen]);
 
   useEffect(() => {
     if (apiRuntimeState !== 'ready' || controller || bootstrapState !== 'pending') return;
@@ -1001,7 +1098,7 @@ function ProxyBrowser() {
             });
             setFrameError('');
             setTabs((previous) => previous.map((item) => item.id === tab.id
-              ? { ...item, url: homeUrl, title: 'chatgpt.com', home: false }
+              ? { ...item, url: homeUrl, title: 'ChatGPT', favicon: undefined, faviconFallback: faviconFallbackFromUrl(homeUrl), home: false }
               : item));
             queueMicrotask(() => {
               const currentFrame = frames.current[tab.id];
@@ -1029,12 +1126,22 @@ function ProxyBrowser() {
           } else {
             setFrameError((current) => current.startsWith('ChatGPT returned to /undefined') ? '' : current);
           }
-          const title = domainOf(url) || 'Web page';
-          setTabs((previous) => previous.map((item) => item.id === tab.id ? { ...item, url, title } : item));
+          const title = siteNameFromUrl(url);
+          setTabs((previous) => previous.map((item) => item.id === tab.id
+            ? { ...item, url, title, favicon: undefined, faviconFallback: faviconFallbackFromUrl(url) }
+            : item));
           window.setTimeout(() => {
             try {
               const document = element.contentDocument;
               const challengeText = `${document?.title || ''}\n${document?.body?.innerText?.slice(0, 1600) || ''}`.toLowerCase();
+              const documentTitle = document?.title?.replace(/\s+/g, ' ').trim();
+              const titleFromDocument = documentTitle && !/tpg'?s proxy server/i.test(documentTitle)
+                ? documentTitle
+                : siteNameFromUrl(currentPageUrl);
+              const favicon = faviconFallbackFromUrl(currentPageUrl);
+              setTabs((previous) => previous.map((item) => item.id === tab.id
+                ? { ...item, title: titleFromDocument, favicon, faviconFallback: faviconFallbackFromUrl(currentPageUrl) }
+                : item));
               if (currentPageHost === 'accounts.google.com'
                 && /this browser or app may not be secure|try using a different browser/.test(challengeText)) {
                 recordProxyDiagnostic({
@@ -1099,11 +1206,11 @@ function ProxyBrowser() {
     const url = normalizeInput(rawValue);
     if (!url) return;
     delete chatgptUndefinedRecovery.current[tabId];
-    const title = domainOf(url) || 'Loading…';
+    const title = siteNameFromUrl(url);
     setFrameError('');
     const frame = frames.current[tabId];
     setTabs((previous) => previous.map((tab) => tab.id === tabId
-      ? { ...tab, url, title, home: false, pendingUrl: frame ? '' : url }
+      ? { ...tab, url, title, favicon: undefined, faviconFallback: faviconFallbackFromUrl(url), home: false, pendingUrl: frame ? '' : url }
       : tab));
     if (tabId === activeTabId) setAddress(url);
     if (frame) {
@@ -1138,19 +1245,67 @@ function ProxyBrowser() {
     if (!activeTab) return;
     delete chatgptUndefinedRecovery.current[activeTab.id];
     frames.current[activeTab.id]?.go('about:blank');
-    setTabs((previous) => previous.map((tab) => tab.id === activeTab.id ? { ...tab, title: 'New Tab', url: '', pendingUrl: '', home: true } : tab));
+    setTabs((previous) => previous.map((tab) => tab.id === activeTab.id ? { ...tab, title: 'New Tab', url: '', favicon: undefined, faviconFallback: undefined, pendingUrl: '', home: true } : tab));
     setAddress('');
   }, [activeTab]);
 
-  const openSpotifyMiniPlayer = () => {
-    const source = activeTab?.url && spotifyEmbedUrlFromUrl(activeTab.url)
-      ? activeTab.url
-      : DEFAULT_SPOTIFY_ITEM_URL;
-    setSpotifyPlayerSource(source);
-    setSpotifyLinkDraft(source);
-    setSpotifyLinkError('');
-    setSpotifyMiniPlayerOpen(true);
+  const toggleExtensionsPopup = () => {
     setDrawer(null);
+    setSpotifyMiniPlayerOpen(false);
+    setDiscordMiniPanelOpen(false);
+    setExtensionsPopupOpen((open) => !open);
+  };
+
+  const openExtensionStore = () => {
+    setExtensionsPopupOpen(false);
+    setSpotifyMiniPlayerOpen(false);
+    setDiscordMiniPanelOpen(false);
+    setDrawer('extension-store');
+  };
+
+  const openSpotifyMiniPlayer = () => {
+    if (!installedExtensions.includes('spotify-mini-player')) return;
+    if (!spotifyPlayerInitialized) {
+      const source = activeTab?.url && spotifyEmbedUrlFromUrl(activeTab.url)
+        ? activeTab.url
+        : DEFAULT_SPOTIFY_ITEM_URL;
+      setSpotifyPlayerSource(source);
+      setSpotifyLinkDraft(source);
+      setSpotifyLinkError('');
+      setSpotifyPlayerInitialized(true);
+    }
+    setSpotifyMiniPlayerOpen(true);
+    setExtensionsPopupOpen(false);
+    setDiscordMiniPanelOpen(false);
+    setDrawer(null);
+  };
+
+  const stopSpotifyPlayer = () => {
+    setSpotifyMiniPlayerOpen(false);
+    setSpotifyPlayerInitialized(false);
+  };
+
+  const openDiscordMiniPanel = () => {
+    if (!installedExtensions.includes('discord-mini-panel')) return;
+    setExtensionsPopupOpen(false);
+    setSpotifyMiniPlayerOpen(false);
+    setDiscordMiniPanelOpen(true);
+    setDrawer(null);
+  };
+
+  const launchDiscord = () => {
+    openProxyTabFromSite('https://discord.com');
+    setDiscordMiniPanelOpen(false);
+    setExtensionsPopupOpen(false);
+  };
+
+  const toggleInstalledExtension = (id: ExtensionId) => {
+    const isInstalled = installedExtensions.includes(id);
+    if (isInstalled && id === 'spotify-mini-player') stopSpotifyPlayer();
+    if (isInstalled && id === 'discord-mini-panel') setDiscordMiniPanelOpen(false);
+    setInstalledExtensions((previous) => isInstalled
+      ? previous.filter((extensionId) => extensionId !== id)
+      : previous.includes(id) ? previous : [...previous, id]);
   };
 
   const submitSpotifyLink = (event: FormEvent<HTMLFormElement>) => {
@@ -1289,11 +1444,12 @@ function ProxyBrowser() {
 
   const renderSites = (sites: SiteShortcut[], tabId: string, key: string) => sites.map((site) => (
     <button className="site-card" key={`${key}-${site.domain}`} type="button" data-testid={`button-shortcut-${site.domain}`}
+      title={site.name} aria-label={`Open ${site.name}`}
       onClick={() => navigateTab(tabId, site.url || `https://${site.domain}`)}>
       <span className="site-icon">
         <img src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(site.domain)}&sz=64`} alt="" onError={(event) => event.currentTarget.remove()} />
       </span>
-      <span className="site-copy"><span className="site-name">{site.name}</span><span className="site-domain">{site.domain}</span></span>
+      <span className="site-copy"><span className="site-name">{site.name}</span></span>
     </button>
   ));
 
@@ -1305,7 +1461,25 @@ function ProxyBrowser() {
             <button key={tab.id} className={`tab${tab.id === activeTabId ? ' active' : ''}`} type="button"
               title={tab.title} onClick={(event) => { event.stopPropagation(); setActiveTabId(tab.id); }}
               data-testid={`tab-${tab.id}`}>
-              <span className="tab-mark"><img src={`${basePath}/logo.png`} alt="" /></span>
+              <span className="tab-mark"><img
+                key={tab.favicon || tab.faviconFallback || (tab.url ? 'site-favicon' : 'new-tab')}
+                src={tab.favicon || tab.faviconFallback || `${basePath}/favicon.png`}
+                alt=""
+                onError={(event) => {
+                  const image = event.currentTarget;
+                  const siteFallback = tab.faviconFallback || faviconFallbackFromUrl(tab.url);
+                  if (siteFallback && image.src !== siteFallback && image.dataset.siteFallback !== 'true') {
+                    image.dataset.siteFallback = 'true';
+                    image.src = siteFallback;
+                    return;
+                  }
+                  if (image.dataset.appFallback === 'true') {
+                    image.style.visibility = 'hidden';
+                    return;
+                  }
+                  image.dataset.appFallback = 'true';
+                  image.src = `${basePath}/favicon.png`;
+                }} /></span>
               <span className="tab-title">{tab.title}</span>
               {tabs.length > 1 && <span className="tab-close" role="button" aria-label={`Close ${tab.title}`} data-testid={`button-close-tab-${tab.id}`}
                 onClick={(event) => { event.stopPropagation(); closeTab(tab.id); }}><X size={12} /></span>}
@@ -1346,11 +1520,14 @@ function ProxyBrowser() {
             </button>
             <button className="chrome-icon address-go" type="submit" title="Go" aria-label="Go" data-testid="button-address-go"><ArrowRight size={13} /></button>
           </form>
-          <button className="chrome-icon" type="button" title="Extensions" aria-label="Extensions" data-testid="button-extensions" onClick={() => setDrawer('extensions')}><Puzzle size={15} /></button>
-          <button className={`chrome-icon diagnostics-trigger${proxyDiagnostics.length ? ' has-diagnostics' : ''}`} type="button" title="Proxy diagnostics" aria-label={`Open proxy diagnostics${proxyDiagnostics.length ? `, ${proxyDiagnostics.length} recent issues` : ''}`} data-testid="button-diagnostics" onClick={() => setDrawer('diagnostics')}>
+          {toolbarVisibility.extensions && <button ref={extensionsButtonRef} className="chrome-icon" type="button" title="Extensions" aria-label="Extensions"
+            aria-expanded={extensionsPopupOpen} data-testid="button-extensions" onClick={toggleExtensionsPopup}>
+            <Puzzle size={16} strokeWidth={1.6} />
+          </button>}
+          {toolbarVisibility.diagnostics && <button className={`chrome-icon diagnostics-trigger${proxyDiagnostics.length ? ' has-diagnostics' : ''}`} type="button" title="Proxy diagnostics" aria-label={`Open proxy diagnostics${proxyDiagnostics.length ? `, ${proxyDiagnostics.length} recent issues` : ''}`} data-testid="button-diagnostics" onClick={() => setDrawer('diagnostics')}>
             <Activity size={15} />
             {proxyDiagnostics.length > 0 && <span className="diagnostics-badge">{proxyDiagnostics.length > 9 ? '9+' : proxyDiagnostics.length}</span>}
-          </button>
+          </button>}
           <button className="chrome-icon" type="button" title="Settings" aria-label="Settings" data-testid="button-settings" onClick={() => setDrawer('settings')}><Settings2 size={15} /></button>
           <button className={`profile-trigger${signedIn && socialProfile.data?.avatarUrl ? ' has-avatar' : ''}`} type="button" title={signedIn ? 'Account and social' : 'Sign in or open social'} aria-label="Open account and social panel" data-testid="button-social-profile" onClick={() => setSocialOpen(true)}>
             {signedIn && socialProfile.data?.avatarUrl ? <img src={socialProfile.data.avatarUrl} alt="" /> : <UserRound size={15} />}
@@ -1388,6 +1565,37 @@ function ProxyBrowser() {
           </button>
         </nav>
       </header>
+
+      {extensionsPopupOpen && (
+        <section className="extensions-popover" ref={extensionsPopupRef} role="dialog" aria-label="Installed extensions" data-testid="panel-extensions-popover">
+          <div className="extensions-popover-header">
+            <strong>Extensions</strong>
+            <button className="chrome-icon" type="button" aria-label="Close Extensions" onClick={() => setExtensionsPopupOpen(false)}><X size={15} /></button>
+          </div>
+          <div className="extensions-popover-list">
+            {installedExtensions.map((id) => {
+              const extension = EXTENSION_CATALOG.find((candidate) => candidate.id === id);
+              if (!extension) return null;
+              const spotify = id === 'spotify-mini-player';
+              return (
+                <button className="extension-shortcut" type="button" key={id}
+                  aria-label={`Open ${extension.name}`} data-testid={`button-open-extension-${id}`}
+                  onClick={spotify ? openSpotifyMiniPlayer : openDiscordMiniPanel}>
+                  <span className={`extension-shortcut-icon${spotify ? ' is-spotify' : ' is-discord'}`}>
+                    {spotify ? <Music2 size={17} /> : <MessageCircle size={17} />}
+                  </span>
+                  <span className="extension-shortcut-copy"><strong>{extension.name}</strong><small>{spotify ? 'Open mini-player' : 'Open Discord panel'}</small></span>
+                  <ChevronRight size={15} />
+                </button>
+              );
+            })}
+            {installedExtensions.length === 0 && <p className="extension-popover-empty">No extensions installed yet.</p>}
+          </div>
+          <button className="extension-store-open" type="button" data-testid="button-open-extension-store" onClick={openExtensionStore}>
+            Open Extension Store <ArrowUpRight size={14} />
+          </button>
+        </section>
+      )}
 
       <main className="view-container" aria-live="polite" data-testid="browser-content">
         {tabs.map((tab) => (
@@ -1432,10 +1640,10 @@ function ProxyBrowser() {
         </div>
       )}
 
-      {drawer && <aside className="drawer" aria-label={drawer === 'settings' ? 'Settings' : drawer === 'extensions' ? 'Extensions' : 'Proxy diagnostics'} data-testid={`panel-${drawer}`}>
+      {drawer && <aside className="drawer" aria-label={drawer === 'settings' ? 'Settings' : drawer === 'extension-store' ? 'Extension Store' : 'Proxy diagnostics'} data-testid={`panel-${drawer}`}>
         <button className="drawer-overlay" type="button" aria-label="Close panel" data-testid="button-close-drawer-overlay" onClick={() => setDrawer(null)} />
-        <div className="drawer-content">
-          <div className="drawer-header"><h2>{drawer === 'settings' ? 'Settings' : drawer === 'extensions' ? 'Extensions' : 'Proxy Diagnostics'}</h2><button className="chrome-icon" type="button" aria-label="Close panel" data-testid="button-close-drawer" onClick={() => setDrawer(null)}><X size={17} /></button></div>
+        <div className={`drawer-content${drawer === 'extension-store' ? ' extension-store-drawer' : ''}`}>
+          <div className="drawer-header"><h2>{drawer === 'settings' ? 'Settings' : drawer === 'extension-store' ? 'Extension Store' : 'Proxy Diagnostics'}</h2><button className="chrome-icon" type="button" aria-label="Close panel" data-testid="button-close-drawer" onClick={() => setDrawer(null)}><X size={17} /></button></div>
           {drawer === 'diagnostics' ? <>
             <p className="panel-copy">Recent request failures, upstream HTTP errors, and detected provider sign-in refusals. Only the site host, error type, and request type are shown; paths and query strings are not recorded.</p>
             {proxyDiagnostics.length === 0 ? (
@@ -1458,6 +1666,24 @@ function ProxyBrowser() {
             <section className="settings-section">
               <h3>Search Engine</h3>
               <div className="engine-list">{SEARCH_ENGINES.map((engine) => <button key={engine.url} className={`engine-option${searchEngine === engine.url ? ' active' : ''}`} type="button" data-testid={`button-search-engine-${engine.label.toLowerCase()}`} onClick={() => setSearchEngine(engine.url)}>{engine.label}</button>)}</div>
+            </section>
+            <section className="settings-section">
+              <h3>Toolbar buttons</h3>
+              <label className="setting-toggle-row">
+                <span className="setting-toggle-copy"><strong>Extensions</strong><small>Show the puzzle menu in the toolbar.</small></span>
+                <input type="checkbox" role="switch" aria-label="Show Extensions button" checked={toolbarVisibility.extensions}
+                  data-testid="input-toolbar-extensions" onChange={(event) => {
+                    const visible = event.target.checked;
+                    setToolbarVisibility((previous) => ({ ...previous, extensions: visible }));
+                    if (!visible) setExtensionsPopupOpen(false);
+                  }} />
+              </label>
+              <label className="setting-toggle-row">
+                <span className="setting-toggle-copy"><strong>Proxy diagnostics</strong><small>Show recent request diagnostics in the toolbar.</small></span>
+                <input type="checkbox" role="switch" aria-label="Show Proxy Diagnostics button" checked={toolbarVisibility.diagnostics}
+                  data-testid="input-toolbar-diagnostics" onChange={(event) => setToolbarVisibility((previous) => ({ ...previous, diagnostics: event.target.checked }))} />
+              </label>
+              <p className="setting-note">Settings and Profile remain available.</p>
             </section>
             <section className="settings-section">
               <h3>Privacy &amp; Media</h3>
@@ -1500,41 +1726,47 @@ function ProxyBrowser() {
               <h3>About</h3>
               <div className="about-card"><strong>TPG&apos;s Proxy Server!</strong><span>Created by ThatPumplinGuy</span><span>Powered by Scramjet</span></div>
             </section>
-          </> : <>
-            <p className="panel-copy">Small tools that stay close while you browse.</p>
-            <button className="panel-link extension-launch" type="button" data-testid="button-extension-spotify" onClick={openSpotifyMiniPlayer}>
-              <Music2 size={17} />
-              <span className="extension-launch-copy"><strong>Spotify mini-player</strong><small>Current Spotify item or Today&apos;s Top Hits</small></span>
-              <Play size={15} />
-            </button>
-            <button className="panel-link" type="button" data-testid="button-extension-open-spotify" onClick={() => { navigateTab(activeTab.id, 'https://open.spotify.com'); setDrawer(null); }}>Open Spotify in a tab <ArrowUpRight size={13} /></button>
-            <button className="panel-link" type="button" data-testid="button-extension-discord" onClick={() => { navigateTab(activeTab.id, 'https://discord.com'); setDrawer(null); }}>Open Discord <ArrowUpRight size={13} /></button>
-            <div className="extension-note">Spotify uses its official embedded player. Press Play inside the player to start; sign-in and availability depend on Spotify.</div>
-          </>}
+          </> : <ExtensionStore installedExtensions={installedExtensions} onToggleInstalled={toggleInstalledExtension} />}
         </div>
       </aside>}
-      {spotifyMiniPlayerOpen && (
-        <aside className="spotify-mini-player" role="region" aria-label="Spotify mini-player" data-testid="panel-spotify-mini-player">
+      {discordMiniPanelOpen && (
+        <aside className="discord-mini-panel" ref={discordMiniPanelRef} role="region" aria-label="Discord mini panel" data-testid="panel-discord-mini">
+          <div className="mini-panel-header">
+            <div className="mini-panel-title"><MessageCircle size={16} /><strong>Discord</strong></div>
+            <button className="chrome-icon" type="button" title="Close Discord panel" aria-label="Close Discord panel" onClick={() => setDiscordMiniPanelOpen(false)}><X size={15} /></button>
+          </div>
+          <p>Discord does not provide a full-featured mini-player embed here. Open it in a regular proxy tab to use the site.</p>
+          <button className="discord-open-button" type="button" data-testid="button-discord-open-tab" onClick={launchDiscord}>
+            Open Discord in a tab <ArrowUpRight size={14} />
+          </button>
+        </aside>
+      )}
+      {spotifyPlayerInitialized && (
+        <aside className={`spotify-mini-player${spotifyMiniPlayerOpen ? '' : ' is-hidden'}`} ref={spotifyPlayerPopupRef}
+          role="region" aria-label="Spotify mini-player" aria-hidden={!spotifyMiniPlayerOpen} data-testid="panel-spotify-mini-player">
           <div className="spotify-mini-player-header">
             <div className="spotify-mini-player-title"><Music2 size={16} /><strong>Spotify mini-player</strong></div>
-            <button className="chrome-icon" type="button" title="Close Spotify mini-player" aria-label="Close Spotify mini-player" data-testid="button-close-spotify-mini-player" onClick={() => setSpotifyMiniPlayerOpen(false)}><X size={16} /></button>
+            <div className="mini-player-actions">
+              <button className="chrome-icon mini-player-stop" type="button" title="Stop playback" aria-label="Stop Spotify playback" data-testid="button-stop-spotify-mini-player" onClick={stopSpotifyPlayer}><Square size={13} /></button>
+              <button className="chrome-icon" type="button" title="Hide Spotify mini-player" aria-label="Hide Spotify mini-player" data-testid="button-close-spotify-mini-player" onClick={() => setSpotifyMiniPlayerOpen(false)}><X size={16} /></button>
+            </div>
           </div>
           <iframe
             className="spotify-mini-player-frame"
             title="Spotify player"
             src={spotifyEmbedUrlFromUrl(spotifyPlayerSource) || spotifyEmbedUrlFromUrl(DEFAULT_SPOTIFY_ITEM_URL) || ''}
             allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-            loading="lazy"
+            tabIndex={spotifyMiniPlayerOpen ? 0 : -1}
             referrerPolicy="strict-origin-when-cross-origin"
           />
-          <form className="spotify-link-form" onSubmit={submitSpotifyLink}>
+          <form className="spotify-link-form" onSubmit={submitSpotifyLink} aria-hidden={!spotifyMiniPlayerOpen}>
             <label className="visually-hidden" htmlFor="spotify-link-input">Spotify track, album, or playlist link</label>
             <input id="spotify-link-input" type="url" inputMode="url" autoComplete="off" placeholder="Paste a Spotify link"
               aria-label="Spotify track, album, or playlist link" data-testid="input-spotify-link"
-              value={spotifyLinkDraft} onChange={(event) => setSpotifyLinkDraft(event.target.value)} />
-            <button className="chrome-icon" type="submit" title="Load Spotify link" aria-label="Load Spotify link" data-testid="button-load-spotify-link"><ArrowRight size={14} /></button>
+              tabIndex={spotifyMiniPlayerOpen ? 0 : -1} value={spotifyLinkDraft} onChange={(event) => setSpotifyLinkDraft(event.target.value)} />
+            <button className="chrome-icon" type="submit" title="Load Spotify link" aria-label="Load Spotify link" tabIndex={spotifyMiniPlayerOpen ? 0 : -1} data-testid="button-load-spotify-link"><ArrowRight size={14} /></button>
           </form>
-          {spotifyLinkError && <p className="spotify-link-error" role="alert" data-testid="text-spotify-link-error">{spotifyLinkError}</p>}
+          {spotifyMiniPlayerOpen && spotifyLinkError && <p className="spotify-link-error" role="alert" data-testid="text-spotify-link-error">{spotifyLinkError}</p>}
         </aside>
       )}
       {socialOpen && <SocialPanel signedIn={signedIn} onClose={() => setSocialOpen(false)} onNavigate={(path) => { setSocialOpen(false); setLocation(path); }} notificationTarget={notificationTarget ?? undefined} />}
