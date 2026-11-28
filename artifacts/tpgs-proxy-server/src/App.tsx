@@ -1340,7 +1340,6 @@ function ProxyBrowser() {
                 onContextMenu={(event) => { event.preventDefault(); bookmarkAction(entry); }}
                 onClick={() => entry.url && navigateTab(activeTab.id, entry.url)}>{entry.title}</button>
             ))}
-            {bookmarks.length === 0 && <span className="bookmark-empty-hint">Save a page with the star</span>}
           </div>
           <button ref={folderCreateButtonRef} className="bookmark-create-folder" type="button" title="Create a bookmark folder"
             aria-label="Create a bookmark folder" data-testid="button-new-folder" onClick={openCreateFolderDialog}>
