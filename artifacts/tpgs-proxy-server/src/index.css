@@ -120,8 +120,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .tab-view.active { display:flex; flex-direction:column; }
 .new-tab-page { flex:1; overflow:auto; display:flex; justify-content:center; padding:29px 16px 24px; }
 .new-tab-inner { width:100%; max-width:480px; display:flex; flex-direction:column; align-items:center; gap:20px; }
-.brand-mark { width:86px; height:55px; display:grid; place-items:center; overflow:hidden; border:1px solid color-mix(in srgb, var(--accent-color) 22%, transparent); border-radius:14px; background:color-mix(in srgb, var(--accent-color) 6%, transparent); }
-.brand-mark img { display:block; width:100%; height:100%; padding:3px; object-fit:contain; }
+.brand-mark { width:130px; height:80px; display:grid; place-items:center; overflow:visible; border:0; border-radius:0; background:transparent; }
+.brand-mark img { display:block; width:100%; height:100%; padding:0; object-fit:contain; filter:drop-shadow(0 4px 13px color-mix(in srgb,var(--accent-color) 24%,transparent)); }
 .title-block { display:flex; flex-direction:column; align-items:center; gap:5px; }
 .title-block h1 { margin:0; color:#f5f6f8; font-size:clamp(23px, 4vw, 29px); letter-spacing:-.65px; font-weight:750; }
 .proxy-status { display:flex; align-items:center; gap:7px; color:#e8bd68; font-size:13px; font-weight:600; }
@@ -227,6 +227,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   .address-form { gap:5px; padding-left:9px; }
   .new-tab-page { padding-top:22px; }
   .new-tab-inner { gap:16px; }
+  .brand-mark { width:116px; height:71px; }
   .site-card { padding:7px; gap:7px; }
   .site-name { font-size:11px; }
   .site-domain { font-size:9px; }
@@ -234,7 +235,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 @media (max-height:700px) {
   .new-tab-page { padding-top:18px; }
   .new-tab-inner { gap:13px; }
-  .brand-mark { width:76px; height:49px; }
+  .brand-mark { width:96px; height:59px; }
 }
 
 /* Account + social workspace */
