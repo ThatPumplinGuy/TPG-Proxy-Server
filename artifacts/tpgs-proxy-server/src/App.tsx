@@ -54,10 +54,15 @@ type BookmarkEntry = {
   url?: string;
   children?: BookmarkEntry[];
 };
+type BookmarkDialogTarget = {
+  entryId: string;
+  entryType: BookmarkEntry['type'];
+  parentId?: string;
+  title: string;
+};
 type FolderDialogState =
   | { mode: 'create' }
-  | { mode: 'rename'; folderId: string; title: string }
-  | { mode: 'delete'; folderId: string; title: string };
+  | ({ mode: 'actions' | 'rename' | 'delete' } & BookmarkDialogTarget);
 type SearchEngine = { label: string; url: string };
 type SiteShortcut = { name: string; domain: string; url?: string };
 type TabRecord = { id: string; title: string; url: string; pendingUrl: string; home: boolean };
@@ -1152,58 +1157,63 @@ function ProxyBrowser() {
     setFolderDialog({ mode: 'create' });
   };
 
-  const openRenameFolderDialog = (folder: BookmarkEntry) => {
-    setFolderNameDraft(folder.title);
-    setFolderDialog({ mode: 'rename', folderId: folder.id, title: folder.title });
+  const openBookmarkActionsDialog = (entry: BookmarkEntry, parentId?: string) => {
+    setFolderDialog({ mode: 'actions', entryId: entry.id, entryType: entry.type, parentId, title: entry.title });
     setOpenFolder(null);
   };
 
-  const openDeleteFolderDialog = (folder: BookmarkEntry) => {
-    setFolderDialog({ mode: 'delete', folderId: folder.id, title: folder.title });
+  const openRenameBookmarkDialog = (entry: BookmarkEntry, parentId?: string) => {
+    setFolderNameDraft(entry.title);
+    setFolderDialog({ mode: 'rename', entryId: entry.id, entryType: entry.type, parentId, title: entry.title });
     setOpenFolder(null);
+  };
+
+  const openDeleteBookmarkDialog = (entry: BookmarkEntry, parentId?: string) => {
+    setFolderDialog({ mode: 'delete', entryId: entry.id, entryType: entry.type, parentId, title: entry.title });
+    setOpenFolder(null);
+  };
+
+  const chooseBookmarkAction = (mode: 'rename' | 'delete') => {
+    if (!folderDialog || folderDialog.mode !== 'actions') return;
+    if (mode === 'rename') setFolderNameDraft(folderDialog.title);
+    setFolderDialog({ ...folderDialog, mode });
   };
 
   const submitFolderDialog = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!folderDialog || folderDialog.mode === 'delete') return;
+    if (!folderDialog || folderDialog.mode === 'delete' || folderDialog.mode === 'actions') return;
     const title = folderNameDraft.trim();
     if (!title) return;
     if (folderDialog.mode === 'create') {
       setBookmarks((previous) => [...previous, { id: `${Date.now()}`, type: 'folder', title, children: [] }]);
+    } else if (folderDialog.entryType === 'folder') {
+      setBookmarks((previous) => previous.map((item) => item.id === folderDialog.entryId ? { ...item, title } : item));
+    } else if (folderDialog.parentId) {
+      setBookmarks((previous) => previous.map((folder) => folder.id === folderDialog.parentId
+        ? { ...folder, children: (folder.children || []).map((child) => child.id === folderDialog.entryId ? { ...child, title } : child) }
+        : folder));
     } else {
-      setBookmarks((previous) => previous.map((item) => item.id === folderDialog.folderId ? { ...item, title } : item));
+      setBookmarks((previous) => previous.map((item) => item.id === folderDialog.entryId ? { ...item, title } : item));
     }
     closeFolderDialog();
   };
 
-  const confirmFolderDeletion = () => {
+  const confirmBookmarkDeletion = () => {
     if (!folderDialog || folderDialog.mode !== 'delete') return;
-    setBookmarks((previous) => previous.filter((item) => item.id !== folderDialog.folderId));
+    setBookmarks((previous) => {
+      if (folderDialog.entryType === 'folder') return previous.filter((item) => item.id !== folderDialog.entryId);
+      if (folderDialog.parentId) {
+        return previous.map((folder) => folder.id === folderDialog.parentId
+          ? { ...folder, children: (folder.children || []).filter((child) => child.id !== folderDialog.entryId) }
+          : folder);
+      }
+      return previous.filter((item) => item.id !== folderDialog.entryId);
+    });
     closeFolderDialog();
-  };
-
-  const renameBookmark = (entry: BookmarkEntry, parentId?: string) => {
-    const title = window.prompt('New bookmark name:', entry.title)?.trim();
-    if (!title) return;
-    setBookmarks((previous) => parentId
-      ? previous.map((folder) => folder.id === parentId ? { ...folder, children: (folder.children || []).map((child) => child.id === entry.id ? { ...child, title } : child) } : folder)
-      : previous.map((item) => item.id === entry.id ? { ...item, title } : item));
-  };
-
-  const removeBookmark = (entry: BookmarkEntry, parentId?: string) => {
-    if (!window.confirm(`Remove ${entry.title}?`)) return;
-    setBookmarks((previous) => parentId
-      ? previous.map((folder) => folder.id === parentId ? { ...folder, children: (folder.children || []).filter((child) => child.id !== entry.id) } : folder)
-      : previous.filter((item) => item.id !== entry.id));
   };
 
   const bookmarkAction = (entry: BookmarkEntry, parentId?: string) => {
-    const action = window.prompt(`Bookmark: ${entry.title}\nType "rename" or "remove":`);
-    if (action?.toLowerCase() === 'rename') {
-      renameBookmark(entry, parentId);
-    } else if (action?.toLowerCase() === 'remove') {
-      removeBookmark(entry, parentId);
-    }
+    openBookmarkActionsDialog(entry, parentId);
   };
 
   useEffect(() => {
@@ -1321,8 +1331,8 @@ function ProxyBrowser() {
                     onClick={() => { if (child.url) navigateTab(activeTab.id, child.url); setOpenFolder(null); }}>{child.title}</button>)}
                   <div className="folder-menu-divider" />
                   <button className="folder-item folder-action" type="button" data-testid={`button-folder-add-current-${entry.id}`} onClick={() => { addBookmark(entry.id); setOpenFolder(null); }}>Add current page</button>
-                  <button className="folder-item folder-action" type="button" data-testid={`button-folder-rename-${entry.id}`} onClick={() => openRenameFolderDialog(entry)}>Rename folder</button>
-                  <button className="folder-item folder-action danger" type="button" data-testid={`button-folder-delete-${entry.id}`} onClick={() => openDeleteFolderDialog(entry)}>Delete folder</button>
+                  <button className="folder-item folder-action" type="button" data-testid={`button-folder-rename-${entry.id}`} onClick={() => openRenameBookmarkDialog(entry)}>Rename folder</button>
+                  <button className="folder-item folder-action danger" type="button" data-testid={`button-folder-delete-${entry.id}`} onClick={() => openDeleteBookmarkDialog(entry)}>Delete folder</button>
                 </div>}
               </div>
             ) : (
@@ -1479,21 +1489,44 @@ function ProxyBrowser() {
               }
             }
           }}>
-          <section className="folder-dialog" role="dialog" aria-modal="true" aria-labelledby="folder-dialog-title" aria-describedby="folder-dialog-description" data-testid="dialog-folder">
+          <section className="folder-dialog" role="dialog" aria-modal="true" aria-labelledby="folder-dialog-title" aria-describedby="folder-dialog-description" data-testid="dialog-bookmark">
             <div className="folder-dialog-heading">
-              <h2 id="folder-dialog-title">{folderDialog.mode === 'create' ? 'New bookmark folder' : folderDialog.mode === 'rename' ? 'Rename folder' : 'Delete folder?'}</h2>
-              <p id="folder-dialog-description">{folderDialog.mode === 'delete' ? `Delete “${folderDialog.title}” and its saved pages?` : 'Choose a name that is easy to recognize.'}</p>
+              <h2 id="folder-dialog-title">
+                {folderDialog.mode === 'create' ? 'New bookmark folder'
+                  : folderDialog.mode === 'actions' ? 'Bookmark options'
+                  : folderDialog.mode === 'rename' ? `Rename ${folderDialog.entryType === 'folder' ? 'folder' : 'bookmark'}`
+                  : `Remove ${folderDialog.entryType === 'folder' ? 'folder' : 'bookmark'}?`}
+              </h2>
+              <p id="folder-dialog-description">
+                {folderDialog.mode === 'create' || folderDialog.mode === 'rename'
+                  ? 'Choose a name that is easy to recognize.'
+                  : folderDialog.mode === 'actions'
+                    ? `Choose what to do with “${folderDialog.title}”.`
+                    : folderDialog.entryType === 'folder'
+                      ? `Delete “${folderDialog.title}” and its saved pages?`
+                      : `Remove “${folderDialog.title}” from bookmarks?`}
+              </p>
             </div>
-            {folderDialog.mode === 'delete' ? (
+            {folderDialog.mode === 'actions' ? (
               <div className="folder-dialog-actions">
                 <button className="folder-dialog-secondary" type="button" data-testid="button-cancel-folder" onClick={closeFolderDialog}>Cancel</button>
-                <button className="folder-dialog-danger" type="button" data-testid="button-confirm-delete-folder" autoFocus onClick={confirmFolderDeletion}>Delete folder</button>
+                <button className="folder-dialog-secondary" type="button" data-testid="button-rename-bookmark-action" onClick={() => chooseBookmarkAction('rename')}>Rename</button>
+                <button className="folder-dialog-danger" type="button" data-testid="button-remove-bookmark-action" onClick={() => chooseBookmarkAction('delete')}>Remove</button>
+              </div>
+            ) : folderDialog.mode === 'delete' ? (
+              <div className="folder-dialog-actions">
+                <button className="folder-dialog-secondary" type="button" data-testid="button-cancel-folder" onClick={closeFolderDialog}>Cancel</button>
+                <button className="folder-dialog-danger" type="button" data-testid="button-confirm-delete-bookmark" autoFocus onClick={confirmBookmarkDeletion}>
+                  {folderDialog.entryType === 'folder' ? 'Delete folder' : 'Remove bookmark'}
+                </button>
               </div>
             ) : (
               <form onSubmit={submitFolderDialog}>
-                <label className="folder-dialog-label" htmlFor="folder-name-input">Folder name</label>
-                <input id="folder-name-input" className="folder-dialog-input" autoFocus required maxLength={60}
-                  data-testid="input-folder-name" value={folderNameDraft} onChange={(event) => setFolderNameDraft(event.target.value)}
+                <label className="folder-dialog-label" htmlFor="bookmark-name-input">
+                  {folderDialog.mode === 'create' || folderDialog.entryType === 'folder' ? 'Folder name' : 'Bookmark name'}
+                </label>
+                <input id="bookmark-name-input" className="folder-dialog-input" autoFocus required maxLength={60}
+                  data-testid="input-bookmark-name" value={folderNameDraft} onChange={(event) => setFolderNameDraft(event.target.value)}
                   placeholder="e.g. Favorites" />
                 <div className="folder-dialog-actions">
                   <button className="folder-dialog-secondary" type="button" data-testid="button-cancel-folder" onClick={closeFolderDialog}>Cancel</button>
