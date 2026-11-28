@@ -9,12 +9,14 @@ import {
   Circle,
   FolderPlus,
   LoaderCircle,
+  Music2,
   Plus,
+  Play,
+  Puzzle,
   RefreshCw,
   Search,
   Settings2,
   Star,
-  Tag,
   UserRound,
   X,
 } from 'lucide-react';
@@ -630,6 +632,19 @@ const FAVORITES: SiteShortcut[] = [
 const BOOKMARK_KEY = 'wpv_bookmarks_v2';
 const ENGINE_KEY = 'wpv_search_engine_v2';
 const ACCENT_KEY = 'wpv_accent_v2';
+const DEFAULT_SPOTIFY_ITEM_URL = 'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M';
+
+function spotifyEmbedUrlFromUrl(value: string): string | null {
+  try {
+    const parsed = new URL(value.trim());
+    if (parsed.protocol !== 'https:' || !['open.spotify.com', 'www.open.spotify.com'].includes(parsed.hostname)) return null;
+    const item = parsed.pathname.match(/^\/(?:intl-[a-z]{2}(?:-[a-z]{2})?\/)?(?:embed\/)?(track|album|playlist|show|episode)\/([a-zA-Z0-9]+)\/?$/i);
+    if (!item) return null;
+    return `https://open.spotify.com/embed/${item[1]}/${item[2]}?utm_source=generator&theme=0`;
+  } catch {
+    return null;
+  }
+}
 
 function loadSearchEngine(): string {
   const saved = localStorage.getItem(ENGINE_KEY);
@@ -749,7 +764,11 @@ function ProxyBrowser() {
   const [adBlockEnabled, setAdBlockEnabled] = useState(loadAdBlockEnabled);
   const adBlockEnabledRef = useRef(adBlockEnabled);
   const [accent, setAccent] = useState(() => localStorage.getItem(ACCENT_KEY) || '#00f58a');
-  const [drawer, setDrawer] = useState<'settings' | 'quick' | 'diagnostics' | null>(null);
+  const [drawer, setDrawer] = useState<'settings' | 'extensions' | 'diagnostics' | null>(null);
+  const [spotifyMiniPlayerOpen, setSpotifyMiniPlayerOpen] = useState(false);
+  const [spotifyPlayerSource, setSpotifyPlayerSource] = useState(DEFAULT_SPOTIFY_ITEM_URL);
+  const [spotifyLinkDraft, setSpotifyLinkDraft] = useState(DEFAULT_SPOTIFY_ITEM_URL);
+  const [spotifyLinkError, setSpotifyLinkError] = useState('');
   const [openFolder, setOpenFolder] = useState<string | null>(null);
   const [controller, setController] = useState<ScramjetController | null>(null);
   const [frameError, setFrameError] = useState('');
@@ -1123,6 +1142,28 @@ function ProxyBrowser() {
     setAddress('');
   }, [activeTab]);
 
+  const openSpotifyMiniPlayer = () => {
+    const source = activeTab?.url && spotifyEmbedUrlFromUrl(activeTab.url)
+      ? activeTab.url
+      : DEFAULT_SPOTIFY_ITEM_URL;
+    setSpotifyPlayerSource(source);
+    setSpotifyLinkDraft(source);
+    setSpotifyLinkError('');
+    setSpotifyMiniPlayerOpen(true);
+    setDrawer(null);
+  };
+
+  const submitSpotifyLink = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const source = spotifyLinkDraft.trim();
+    if (!spotifyEmbedUrlFromUrl(source)) {
+      setSpotifyLinkError('Enter a Spotify track, album, playlist, show, or episode link.');
+      return;
+    }
+    setSpotifyPlayerSource(source);
+    setSpotifyLinkError('');
+  };
+
   const addBookmark = useCallback((folderId?: string) => {
     if (!activeTab?.url) return;
     const newEntry: BookmarkEntry = { id: `${Date.now()}-${Math.random().toString(16).slice(2)}`, type: 'link', title: activeTab.title || domainOf(activeTab.url), url: activeTab.url };
@@ -1305,7 +1346,7 @@ function ProxyBrowser() {
             </button>
             <button className="chrome-icon address-go" type="submit" title="Go" aria-label="Go" data-testid="button-address-go"><ArrowRight size={13} /></button>
           </form>
-          <button className="chrome-icon" type="button" title="Quick access" aria-label="Quick access" data-testid="button-quick-access" onClick={() => setDrawer('quick')}><Tag size={15} /></button>
+          <button className="chrome-icon" type="button" title="Extensions" aria-label="Extensions" data-testid="button-extensions" onClick={() => setDrawer('extensions')}><Puzzle size={15} /></button>
           <button className={`chrome-icon diagnostics-trigger${proxyDiagnostics.length ? ' has-diagnostics' : ''}`} type="button" title="Proxy diagnostics" aria-label={`Open proxy diagnostics${proxyDiagnostics.length ? `, ${proxyDiagnostics.length} recent issues` : ''}`} data-testid="button-diagnostics" onClick={() => setDrawer('diagnostics')}>
             <Activity size={15} />
             {proxyDiagnostics.length > 0 && <span className="diagnostics-badge">{proxyDiagnostics.length > 9 ? '9+' : proxyDiagnostics.length}</span>}
@@ -1391,10 +1432,10 @@ function ProxyBrowser() {
         </div>
       )}
 
-      {drawer && <aside className="drawer" aria-label={drawer === 'settings' ? 'Settings' : drawer === 'quick' ? 'Quick access' : 'Proxy diagnostics'} data-testid={`panel-${drawer}`}>
+      {drawer && <aside className="drawer" aria-label={drawer === 'settings' ? 'Settings' : drawer === 'extensions' ? 'Extensions' : 'Proxy diagnostics'} data-testid={`panel-${drawer}`}>
         <button className="drawer-overlay" type="button" aria-label="Close panel" data-testid="button-close-drawer-overlay" onClick={() => setDrawer(null)} />
         <div className="drawer-content">
-          <div className="drawer-header"><h2>{drawer === 'settings' ? 'Settings' : drawer === 'quick' ? 'Quick Access' : 'Proxy Diagnostics'}</h2><button className="chrome-icon" type="button" aria-label="Close panel" data-testid="button-close-drawer" onClick={() => setDrawer(null)}><X size={17} /></button></div>
+          <div className="drawer-header"><h2>{drawer === 'settings' ? 'Settings' : drawer === 'extensions' ? 'Extensions' : 'Proxy Diagnostics'}</h2><button className="chrome-icon" type="button" aria-label="Close panel" data-testid="button-close-drawer" onClick={() => setDrawer(null)}><X size={17} /></button></div>
           {drawer === 'diagnostics' ? <>
             <p className="panel-copy">Recent request failures, upstream HTTP errors, and detected provider sign-in refusals. Only the site host, error type, and request type are shown; paths and query strings are not recorded.</p>
             {proxyDiagnostics.length === 0 ? (
@@ -1460,13 +1501,42 @@ function ProxyBrowser() {
               <div className="about-card"><strong>TPG&apos;s Proxy Server!</strong><span>Created by ThatPumplinGuy</span><span>Powered by Scramjet</span></div>
             </section>
           </> : <>
-            <p className="panel-copy">Open a destination in the active proxy tab.</p>
-            <button className="panel-link" type="button" data-testid="button-quick-spotify" onClick={() => { navigateTab(activeTab.id, 'https://open.spotify.com'); setDrawer(null); }}>Open Spotify <ArrowUpRight size={13} /></button>
-            <button className="panel-link" type="button" data-testid="button-quick-discord" onClick={() => { navigateTab(activeTab.id, 'https://discord.com'); setDrawer(null); }}>Open Discord <ArrowUpRight size={13} /></button>
-            <div className="extension-note">These are shortcuts, not browser extensions. Site login, media, and embedding policies may still apply.</div>
+            <p className="panel-copy">Small tools that stay close while you browse.</p>
+            <button className="panel-link extension-launch" type="button" data-testid="button-extension-spotify" onClick={openSpotifyMiniPlayer}>
+              <Music2 size={17} />
+              <span className="extension-launch-copy"><strong>Spotify mini-player</strong><small>Current Spotify item or Today&apos;s Top Hits</small></span>
+              <Play size={15} />
+            </button>
+            <button className="panel-link" type="button" data-testid="button-extension-open-spotify" onClick={() => { navigateTab(activeTab.id, 'https://open.spotify.com'); setDrawer(null); }}>Open Spotify in a tab <ArrowUpRight size={13} /></button>
+            <button className="panel-link" type="button" data-testid="button-extension-discord" onClick={() => { navigateTab(activeTab.id, 'https://discord.com'); setDrawer(null); }}>Open Discord <ArrowUpRight size={13} /></button>
+            <div className="extension-note">Spotify uses its official embedded player. Press Play inside the player to start; sign-in and availability depend on Spotify.</div>
           </>}
         </div>
       </aside>}
+      {spotifyMiniPlayerOpen && (
+        <aside className="spotify-mini-player" role="region" aria-label="Spotify mini-player" data-testid="panel-spotify-mini-player">
+          <div className="spotify-mini-player-header">
+            <div className="spotify-mini-player-title"><Music2 size={16} /><strong>Spotify mini-player</strong></div>
+            <button className="chrome-icon" type="button" title="Close Spotify mini-player" aria-label="Close Spotify mini-player" data-testid="button-close-spotify-mini-player" onClick={() => setSpotifyMiniPlayerOpen(false)}><X size={16} /></button>
+          </div>
+          <iframe
+            className="spotify-mini-player-frame"
+            title="Spotify player"
+            src={spotifyEmbedUrlFromUrl(spotifyPlayerSource) || spotifyEmbedUrlFromUrl(DEFAULT_SPOTIFY_ITEM_URL) || ''}
+            allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+            loading="lazy"
+            referrerPolicy="strict-origin-when-cross-origin"
+          />
+          <form className="spotify-link-form" onSubmit={submitSpotifyLink}>
+            <label className="visually-hidden" htmlFor="spotify-link-input">Spotify track, album, or playlist link</label>
+            <input id="spotify-link-input" type="url" inputMode="url" autoComplete="off" placeholder="Paste a Spotify link"
+              aria-label="Spotify track, album, or playlist link" data-testid="input-spotify-link"
+              value={spotifyLinkDraft} onChange={(event) => setSpotifyLinkDraft(event.target.value)} />
+            <button className="chrome-icon" type="submit" title="Load Spotify link" aria-label="Load Spotify link" data-testid="button-load-spotify-link"><ArrowRight size={14} /></button>
+          </form>
+          {spotifyLinkError && <p className="spotify-link-error" role="alert" data-testid="text-spotify-link-error">{spotifyLinkError}</p>}
+        </aside>
+      )}
       {socialOpen && <SocialPanel signedIn={signedIn} onClose={() => setSocialOpen(false)} onNavigate={(path) => { setSocialOpen(false); setLocation(path); }} notificationTarget={notificationTarget ?? undefined} />}
       {folderDialog && (
         <div className="folder-dialog-backdrop" role="presentation"
