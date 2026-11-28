@@ -1,19 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
 import {
   Activity,
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
-  BookmarkPlus,
   ChevronDown,
   Circle,
   FolderPlus,
-  Globe2,
   LoaderCircle,
   Plus,
   RefreshCw,
   Search,
   Settings2,
+  Star,
   Tag,
   UserRound,
   X,
@@ -54,6 +54,10 @@ type BookmarkEntry = {
   url?: string;
   children?: BookmarkEntry[];
 };
+type FolderDialogState =
+  | { mode: 'create' }
+  | { mode: 'rename'; folderId: string; title: string }
+  | { mode: 'delete'; folderId: string; title: string };
 type SearchEngine = { label: string; url: string };
 type SiteShortcut = { name: string; domain: string; url?: string };
 type TabRecord = { id: string; title: string; url: string; pendingUrl: string; home: boolean };
@@ -551,7 +555,7 @@ const clerkAppearance = {
   options: {
     logoPlacement: 'inside' as const,
     logoLinkUrl: basePath || '/',
-    logoImageUrl: `${window.location.origin}${basePath}/logo.svg`,
+    logoImageUrl: `${window.location.origin}${basePath}/logo.png`,
   },
   variables: {
     colorPrimary: '#00f58a',
@@ -734,6 +738,8 @@ function ProxyBrowser() {
   const [activeTabId, setActiveTabId] = useState('1');
   const [address, setAddress] = useState('');
   const [bookmarks, setBookmarks] = useState<BookmarkEntry[]>(loadBookmarks);
+  const [folderDialog, setFolderDialog] = useState<FolderDialogState | null>(null);
+  const [folderNameDraft, setFolderNameDraft] = useState('');
   const [searchEngine, setSearchEngine] = useState(loadSearchEngine);
   const [adBlockEnabled, setAdBlockEnabled] = useState(loadAdBlockEnabled);
   const adBlockEnabledRef = useRef(adBlockEnabled);
@@ -751,6 +757,7 @@ function ProxyBrowser() {
     revision: number;
   } | null>(null);
   const [proxyDiagnostics, setProxyDiagnostics] = useState<ProxyDiagnostic[]>([]);
+  const folderCreateButtonRef = useRef<HTMLButtonElement>(null);
   const iframeRefs = useRef<Record<string, HTMLIFrameElement | null>>({});
   const frames = useRef<Record<string, ProxyFrame>>({});
   const chatgptUndefinedRecovery = useRef<Record<string, boolean>>({});
@@ -759,6 +766,11 @@ function ProxyBrowser() {
   const notificationBaselineUserId = useRef<string | null>(null);
   const notificationRevision = useRef(0);
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
+  const currentPageIsBookmarked = Boolean(activeTab?.url && bookmarks.some((entry) => (
+    entry.type === 'link'
+      ? entry.url === activeTab.url
+      : (entry.children || []).some((child) => child.url === activeTab.url)
+  )));
   useEffect(() => {
     const userId = socialProfile.data?.id;
     if (!signedIn || !userId) {
@@ -1116,23 +1128,81 @@ function ProxyBrowser() {
     });
   }, [activeTab]);
 
-  const createFolder = () => {
-    const title = window.prompt('Folder name:')?.trim();
-    if (title) setBookmarks((previous) => [...previous, { id: `${Date.now()}`, type: 'folder', title, children: [] }]);
+  const toggleActiveBookmark = useCallback(() => {
+    if (!activeTab?.url) return;
+    if (!currentPageIsBookmarked) {
+      addBookmark();
+      return;
+    }
+    setBookmarks((previous) => previous
+      .filter((entry) => !(entry.type === 'link' && entry.url === activeTab.url))
+      .map((entry) => entry.type === 'folder'
+        ? { ...entry, children: (entry.children || []).filter((child) => child.url !== activeTab.url) }
+        : entry));
+  }, [activeTab, addBookmark, currentPageIsBookmarked]);
+
+  const closeFolderDialog = () => {
+    setFolderDialog(null);
+    setFolderNameDraft('');
+    window.requestAnimationFrame(() => folderCreateButtonRef.current?.focus());
+  };
+
+  const openCreateFolderDialog = () => {
+    setFolderNameDraft('');
+    setFolderDialog({ mode: 'create' });
+  };
+
+  const openRenameFolderDialog = (folder: BookmarkEntry) => {
+    setFolderNameDraft(folder.title);
+    setFolderDialog({ mode: 'rename', folderId: folder.id, title: folder.title });
+    setOpenFolder(null);
+  };
+
+  const openDeleteFolderDialog = (folder: BookmarkEntry) => {
+    setFolderDialog({ mode: 'delete', folderId: folder.id, title: folder.title });
+    setOpenFolder(null);
+  };
+
+  const submitFolderDialog = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!folderDialog || folderDialog.mode === 'delete') return;
+    const title = folderNameDraft.trim();
+    if (!title) return;
+    if (folderDialog.mode === 'create') {
+      setBookmarks((previous) => [...previous, { id: `${Date.now()}`, type: 'folder', title, children: [] }]);
+    } else {
+      setBookmarks((previous) => previous.map((item) => item.id === folderDialog.folderId ? { ...item, title } : item));
+    }
+    closeFolderDialog();
+  };
+
+  const confirmFolderDeletion = () => {
+    if (!folderDialog || folderDialog.mode !== 'delete') return;
+    setBookmarks((previous) => previous.filter((item) => item.id !== folderDialog.folderId));
+    closeFolderDialog();
+  };
+
+  const renameBookmark = (entry: BookmarkEntry, parentId?: string) => {
+    const title = window.prompt('New bookmark name:', entry.title)?.trim();
+    if (!title) return;
+    setBookmarks((previous) => parentId
+      ? previous.map((folder) => folder.id === parentId ? { ...folder, children: (folder.children || []).map((child) => child.id === entry.id ? { ...child, title } : child) } : folder)
+      : previous.map((item) => item.id === entry.id ? { ...item, title } : item));
+  };
+
+  const removeBookmark = (entry: BookmarkEntry, parentId?: string) => {
+    if (!window.confirm(`Remove ${entry.title}?`)) return;
+    setBookmarks((previous) => parentId
+      ? previous.map((folder) => folder.id === parentId ? { ...folder, children: (folder.children || []).filter((child) => child.id !== entry.id) } : folder)
+      : previous.filter((item) => item.id !== entry.id));
   };
 
   const bookmarkAction = (entry: BookmarkEntry, parentId?: string) => {
     const action = window.prompt(`Bookmark: ${entry.title}\nType "rename" or "remove":`);
     if (action?.toLowerCase() === 'rename') {
-      const title = window.prompt('New bookmark name:', entry.title)?.trim();
-      if (!title) return;
-      setBookmarks((previous) => parentId
-        ? previous.map((folder) => folder.id === parentId ? { ...folder, children: (folder.children || []).map((child) => child.id === entry.id ? { ...child, title } : child) } : folder)
-        : previous.map((item) => item.id === entry.id ? { ...item, title } : item));
-    } else if (action?.toLowerCase() === 'remove' && window.confirm(`Remove ${entry.title}?`)) {
-      setBookmarks((previous) => parentId
-        ? previous.map((folder) => folder.id === parentId ? { ...folder, children: (folder.children || []).filter((child) => child.id !== entry.id) } : folder)
-        : previous.filter((item) => item.id !== entry.id));
+      renameBookmark(entry, parentId);
+    } else if (action?.toLowerCase() === 'remove') {
+      removeBookmark(entry, parentId);
     }
   };
 
@@ -1184,7 +1254,7 @@ function ProxyBrowser() {
             <button key={tab.id} className={`tab${tab.id === activeTabId ? ' active' : ''}`} type="button"
               title={tab.title} onClick={(event) => { event.stopPropagation(); setActiveTabId(tab.id); }}
               data-testid={`tab-${tab.id}`}>
-              <span className="tab-mark"><Globe2 size={13} /></span>
+              <span className="tab-mark"><img src={`${basePath}/logo.png`} alt="" /></span>
               <span className="tab-title">{tab.title}</span>
               {tabs.length > 1 && <span className="tab-close" role="button" aria-label={`Close ${tab.title}`} data-testid={`button-close-tab-${tab.id}`}
                 onClick={(event) => { event.stopPropagation(); closeTab(tab.id); }}><X size={12} /></span>}
@@ -1217,6 +1287,12 @@ function ProxyBrowser() {
             <span className={`address-status${activeTab?.url ? ' has-url' : ''}`} aria-hidden="true" />
             <input id="address-input" type="text" placeholder="Search or enter URL..." spellCheck={false} aria-label="Search or enter URL"
               data-testid="input-address" value={address} onChange={(event) => setAddress(event.target.value)} onFocus={(event) => event.currentTarget.select()} />
+            <button className={`chrome-icon address-favorite${currentPageIsBookmarked ? ' is-saved' : ''}`} type="button"
+              title={currentPageIsBookmarked ? 'Remove bookmark' : 'Bookmark this page'}
+              aria-label={currentPageIsBookmarked ? 'Remove bookmark for this page' : 'Bookmark this page'}
+              data-testid="button-toggle-page-bookmark" disabled={!activeTab?.url} onClick={toggleActiveBookmark}>
+              <Star size={15} fill={currentPageIsBookmarked ? 'currentColor' : 'none'} />
+            </button>
             <button className="chrome-icon address-go" type="submit" title="Go" aria-label="Go" data-testid="button-address-go"><ArrowRight size={13} /></button>
           </form>
           <button className="chrome-icon" type="button" title="Quick access" aria-label="Quick access" data-testid="button-quick-access" onClick={() => setDrawer('quick')}><Tag size={15} /></button>
@@ -1229,7 +1305,7 @@ function ProxyBrowser() {
             {signedIn && socialProfile.data?.avatarUrl ? <img src={socialProfile.data.avatarUrl} alt="" /> : <UserRound size={15} />}
           </button>
         </div>
-        <nav className="bookmarks-bar" aria-label="Bookmarks">
+        <nav className="bookmarks-bar" aria-label="Bookmarks" data-testid="bookmark-bar">
           <div className="bookmark-items" data-testid="bookmark-list">
             {bookmarks.map((entry) => entry.type === 'folder' ? (
               <div className="bookmark-folder" key={entry.id} onClick={(event) => event.stopPropagation()}>
@@ -1243,7 +1319,10 @@ function ProxyBrowser() {
                   {(entry.children || []).map((child) => <button className="folder-item" type="button" key={child.id} data-testid={`button-bookmark-${child.id}`}
                     onContextMenu={(event) => { event.preventDefault(); bookmarkAction(child, entry.id); }}
                     onClick={() => { if (child.url) navigateTab(activeTab.id, child.url); setOpenFolder(null); }}>{child.title}</button>)}
-                  <button className="folder-item" type="button" data-testid={`button-folder-add-current-${entry.id}`} onClick={() => { addBookmark(entry.id); setOpenFolder(null); }}>＋ Add current page</button>
+                  <div className="folder-menu-divider" />
+                  <button className="folder-item folder-action" type="button" data-testid={`button-folder-add-current-${entry.id}`} onClick={() => { addBookmark(entry.id); setOpenFolder(null); }}>Add current page</button>
+                  <button className="folder-item folder-action" type="button" data-testid={`button-folder-rename-${entry.id}`} onClick={() => openRenameFolderDialog(entry)}>Rename folder</button>
+                  <button className="folder-item folder-action danger" type="button" data-testid={`button-folder-delete-${entry.id}`} onClick={() => openDeleteFolderDialog(entry)}>Delete folder</button>
                 </div>}
               </div>
             ) : (
@@ -1251,11 +1330,12 @@ function ProxyBrowser() {
                 onContextMenu={(event) => { event.preventDefault(); bookmarkAction(entry); }}
                 onClick={() => entry.url && navigateTab(activeTab.id, entry.url)}>{entry.title}</button>
             ))}
+            {bookmarks.length === 0 && <span className="bookmark-empty-hint">Save a page with the star</span>}
           </div>
-          <div className="bookmark-actions">
-            <button className="chrome-icon small" type="button" title="Bookmark current page" aria-label="Bookmark current page" data-testid="button-save-bookmark" onClick={() => addBookmark()}><BookmarkPlus size={13} /></button>
-            <button className="chrome-icon small" type="button" title="New bookmark folder" aria-label="New bookmark folder" data-testid="button-new-folder" onClick={createFolder}><FolderPlus size={13} /></button>
-          </div>
+          <button ref={folderCreateButtonRef} className="bookmark-create-folder" type="button" title="Create a bookmark folder"
+            aria-label="Create a bookmark folder" data-testid="button-new-folder" onClick={openCreateFolderDialog}>
+            <FolderPlus size={13} /><span>New folder</span>
+          </button>
         </nav>
       </header>
 
@@ -1264,7 +1344,7 @@ function ProxyBrowser() {
           <section className={`tab-view${tab.id === activeTabId ? ' active' : ''}`} key={tab.id} data-testid={`panel-tab-${tab.id}`}>
             <div className="new-tab-page" hidden={!tab.home}>
               <div className="new-tab-inner">
-                <div className="brand-mark" aria-hidden="true"><Globe2 /></div>
+                <div className="brand-mark" aria-hidden="true"><img src={`${basePath}/logo.png`} alt="" /></div>
                 <div className="title-block">
                   <h1>TPG&apos;s Proxy Server!</h1>
                   <div className={`proxy-status${runtimeState === 'ready' ? ' is-ready' : runtimeState === 'error' ? ' is-error' : ''}`} data-testid="status-proxy-runtime">
@@ -1379,6 +1459,53 @@ function ProxyBrowser() {
         </div>
       </aside>}
       {socialOpen && <SocialPanel signedIn={signedIn} onClose={() => setSocialOpen(false)} onNavigate={(path) => { setSocialOpen(false); setLocation(path); }} notificationTarget={notificationTarget ?? undefined} />}
+      {folderDialog && (
+        <div className="folder-dialog-backdrop" role="presentation"
+          onMouseDown={(event) => { if (event.target === event.currentTarget) closeFolderDialog(); }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              closeFolderDialog();
+            } else if (event.key === 'Tab') {
+              const focusable = event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)');
+              const first = focusable[0];
+              const last = focusable[focusable.length - 1];
+              if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last?.focus();
+              } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first?.focus();
+              }
+            }
+          }}>
+          <section className="folder-dialog" role="dialog" aria-modal="true" aria-labelledby="folder-dialog-title" aria-describedby="folder-dialog-description" data-testid="dialog-folder">
+            <div className="folder-dialog-heading">
+              <h2 id="folder-dialog-title">{folderDialog.mode === 'create' ? 'New bookmark folder' : folderDialog.mode === 'rename' ? 'Rename folder' : 'Delete folder?'}</h2>
+              <p id="folder-dialog-description">{folderDialog.mode === 'delete' ? `Delete “${folderDialog.title}” and its saved pages?` : 'Choose a name that is easy to recognize.'}</p>
+            </div>
+            {folderDialog.mode === 'delete' ? (
+              <div className="folder-dialog-actions">
+                <button className="folder-dialog-secondary" type="button" data-testid="button-cancel-folder" onClick={closeFolderDialog}>Cancel</button>
+                <button className="folder-dialog-danger" type="button" data-testid="button-confirm-delete-folder" autoFocus onClick={confirmFolderDeletion}>Delete folder</button>
+              </div>
+            ) : (
+              <form onSubmit={submitFolderDialog}>
+                <label className="folder-dialog-label" htmlFor="folder-name-input">Folder name</label>
+                <input id="folder-name-input" className="folder-dialog-input" autoFocus required maxLength={60}
+                  data-testid="input-folder-name" value={folderNameDraft} onChange={(event) => setFolderNameDraft(event.target.value)}
+                  placeholder="e.g. Favorites" />
+                <div className="folder-dialog-actions">
+                  <button className="folder-dialog-secondary" type="button" data-testid="button-cancel-folder" onClick={closeFolderDialog}>Cancel</button>
+                  <button className="folder-dialog-primary" type="submit" data-testid="button-submit-folder" disabled={!folderNameDraft.trim()}>
+                    {folderDialog.mode === 'create' ? 'Create folder' : 'Save changes'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
+        </div>
+      )}
     </div>
   );
 }

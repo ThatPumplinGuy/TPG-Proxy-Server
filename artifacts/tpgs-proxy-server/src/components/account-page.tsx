@@ -1,4 +1,4 @@
-import { ArrowLeft, Globe2 } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { SignIn, SignUp } from '@clerk/react';
 
 type Props = { mode: 'sign-in' | 'sign-up'; onNavigate: (path: string) => void };
@@ -10,7 +10,7 @@ export function AccountPage({ mode, onNavigate }: Props) {
   return (
     <main className="auth-page">
       <section className="auth-aside">
-        <div className="auth-brand"><span className="auth-brand-mark"><Globe2 size={18} /></span>TPG&apos;s Proxy Server</div>
+        <div className="auth-brand"><span className="auth-brand-mark"><img src={`${basePath}/logo.png`} alt="" /></span>TPG&apos;s Proxy Server</div>
         <div className="auth-aside-copy">
           <span className="eyebrow">BROWSER / PEOPLE</span>
           <h1>Your web, with your people close by.</h1>
