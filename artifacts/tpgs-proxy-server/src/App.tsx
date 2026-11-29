@@ -71,7 +71,7 @@ type FolderDialogState =
   | ({ mode: 'actions' | 'rename' | 'delete' } & BookmarkDialogTarget);
 type SearchEngine = { label: string; url: string };
 type ToolbarControlVisibility = { extensions: boolean; moreOptions: boolean; diagnostics: boolean; movies: boolean };
-type SiteShortcut = { name: string; domain: string; url?: string };
+type SiteShortcut = { name: string; domain: string; url?: string; accentColor?: string };
 type TabRecord = { id: string; title: string; url: string; pendingUrl: string; home: boolean; favicon?: string; faviconFallback?: string };
 type ProxyFrame = {
   go: (url: string) => Promise<void> | void;
@@ -628,7 +628,12 @@ const QUICK_LINKS: SiteShortcut[] = [
   { name: 'YouTube', domain: 'youtube.com' },
   { name: 'Google', domain: 'google.com' },
 ];
-const MOVIE_SITES: SiteShortcut[] = [];
+const MOVIE_SITES: SiteShortcut[] = [
+  { name: 'Nexa', domain: 'nexa.mov', url: 'https://nexa.mov', accentColor: '#7b63f5' },
+  { name: 'NovaHD', domain: 'novahd.cc', url: 'https://novahd.cc', accentColor: '#3299f2' },
+  { name: 'Bflix', domain: 'bflix.se', url: 'https://bflix.se/home/', accentColor: '#53a936' },
+  { name: 'CineHD', domain: 'cinehd.vc', url: 'https://cinehd.vc/home', accentColor: '#ec6957' },
+];
 const FAVORITES: SiteShortcut[] = [
   { name: 'Xbox Play', domain: 'xbox.com', url: 'https://www.xbox.com/play' },
   { name: 'Discord', domain: 'discord.com' },
@@ -1719,26 +1724,26 @@ function ProxyBrowser() {
                 <span className="movies-hub-icon"><Film size={20} /></span>
                 <div><h1>Movies &amp; Shows</h1><p>Your watch sites, together in one place.</p></div>
               </div>
-              {MOVIE_SITES.length > 0 ? (
-                <div className="movie-site-grid" data-testid="grid-movie-sites">
-                  {MOVIE_SITES.map((site) => (
-                    <button className="movie-site-tile" key={site.domain} type="button" title={site.name}
-                      data-testid={`tile-movie-${site.domain}`}
-                      onClick={() => activeTab && navigateTab(activeTab.id, site.url || `https://${site.domain}`)}>
-                      <span className="movie-site-tile-icon">
-                        <img src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(site.domain)}&sz=64`} alt="" />
-                      </span>
-                      <strong>{site.name}</strong>
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <div className="movies-empty-state" data-testid="text-movies-sites-empty">
-                  <span className="movies-empty-icon"><Film size={22} /></span>
-                  <h2>Your movie and show sites go here</h2>
-                  <p>Send me your list when you’re ready, and I’ll add them as tiles.</p>
-                </div>
-              )}
+              <div className="movie-site-grid" data-testid="grid-movie-sites">
+                {MOVIE_SITES.map((site) => (
+                  <button className="movie-site-tile" key={site.domain} type="button" title={site.name}
+                    style={{ backgroundColor: site.accentColor }}
+                    data-testid={`tile-movie-${site.domain}`}
+                    onClick={() => activeTab && navigateTab(activeTab.id, site.url || `https://${site.domain}`)}>
+                    <span className="movie-site-tile-icon">
+                      <img src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(site.domain)}&sz=128`} alt="" />
+                    </span>
+                    <strong>{site.name}</strong>
+                  </button>
+                ))}
+              </div>
+              <p className="movies-footer">
+                If there options aren't the best, aren't working or just looking for more check out{' '}
+                <a href="https://www.bestfreestreaming.org" onClick={(event) => {
+                  event.preventDefault();
+                  if (activeTab) navigateTab(activeTab.id, 'https://www.bestfreestreaming.org');
+                }}>https://www.bestfreestreaming.org</a>!
+              </p>
             </div>
           </section>
         )}
