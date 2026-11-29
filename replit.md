@@ -16,7 +16,7 @@ A dark, browser-style proxy UI backed by Scramjet and Wisp. It recreates the sup
 - Frontend: React, Vite, Tailwind CSS
 - API and proxy runtime: Express 5, Scramjet `@mercuryworkshop/proxy-bootstrap`, Wisp
 - API contracts: OpenAPI, Orval, Zod
-- No database is used; browser preferences and bookmarks are stored locally.
+- PostgreSQL stores account profiles, conversations, messages, bookmarks, and encrypted password-vault payloads.
 
 ## Where things live
 
@@ -28,7 +28,7 @@ A dark, browser-style proxy UI backed by Scramjet and Wisp. It recreates the sup
 
 ## Product
 
-The app routes supported site navigation through Scramjet and Wisp. Search settings, bookmarks, folders, and accent color stay in the current browser's local storage; there is no cloud sync.
+The app routes supported site navigation through Scramjet and Wisp. Search settings, folders, and accent color stay in browser storage. Bookmarks can sync to the signed-in account after the user enables sync; website-password vault contents are encrypted in the browser before cloud storage. Preview and Production use separate Clerk user stores and PostgreSQL databases, so their account data does not automatically move between environments.
 
 ## User preferences
 

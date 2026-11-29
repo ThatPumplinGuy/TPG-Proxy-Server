@@ -47,11 +47,13 @@ import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { SocialPanel } from '@/components/social-panel';
 import { AccountPage } from '@/components/account-page';
+import { AccountDataSettings } from '@/components/account-data-settings';
 import {
   loadAdBlockEnabled,
   saveAdBlockEnabled,
   shouldBlockAdRequest,
 } from '@/lib/ad-blocking';
+import { useBookmarkCloudSync } from '@/lib/browser-data-sync';
 
 type BookmarkEntry = {
   id: string;
@@ -807,7 +809,7 @@ function ChromeExtensionsGlyph() {
 }
 
 function ProxyBrowser() {
-  const { isSignedIn } = useUser();
+  const { isSignedIn, user } = useUser();
   const [, setLocation] = useLocation();
   const healthQuery = useHealthCheck({ query: { queryKey: getHealthCheckQueryKey(), refetchInterval: 5000 } });
   const proxyQuery = useGetProxyStatus({
@@ -840,6 +842,7 @@ function ProxyBrowser() {
   const [activeTabId, setActiveTabId] = useState('1');
   const [address, setAddress] = useState('');
   const [bookmarks, setBookmarks] = useState<BookmarkEntry[]>(loadBookmarks);
+  const bookmarkSync = useBookmarkCloudSync(signedIn, user?.id, bookmarks, setBookmarks);
   const [folderDialog, setFolderDialog] = useState<FolderDialogState | null>(null);
   const [folderNameDraft, setFolderNameDraft] = useState('');
   const [searchEngine, setSearchEngine] = useState(loadSearchEngine);
@@ -1872,10 +1875,17 @@ function ProxyBrowser() {
               <h3>Accent Color</h3>
               <label className="color-setting"><span>Interface accent</span><input type="color" value={accent} aria-label="Interface accent color" data-testid="input-accent-color" onChange={(event) => setAccent(event.target.value)} /></label>
             </section>
+            <AccountDataSettings
+              bookmarks={bookmarks}
+              setBookmarks={setBookmarks}
+              signedIn={signedIn}
+              userId={user?.id}
+              bookmarkSync={bookmarkSync}
+            />
             <section className="settings-section">
               <h3>Bookmarks</h3>
               <div className="settings-row"><span>Saved items</span><strong data-testid="text-bookmark-count">{bookmarks.length}</strong></div>
-              <button className="danger-btn" type="button" data-testid="button-clear-bookmarks" onClick={() => { if (window.confirm('Clear all saved bookmarks?')) setBookmarks([]); }}>Clear all bookmarks</button>
+              <button className="danger-btn" type="button" data-testid="button-clear-bookmarks" onClick={() => { if (window.confirm('Clear all saved bookmarks on this browser? When cloud sync is enabled, this removal will sync to your account.')) setBookmarks([]); }}>Clear all bookmarks</button>
             </section>
             <section className="settings-section">
               <h3>Proxy Runtime</h3>

@@ -14,6 +14,8 @@ tags:
     description: Friends and direct messages
   - name: storage
     description: Private profile-photo uploads
+  - name: accountData
+    description: Private per-account browser data
 paths:
   /healthz:
     get:
@@ -617,8 +619,236 @@ paths:
           description: Sign in required
         "404":
           description: Photo not found
+  /account-data/bookmarks:
+    get:
+      operationId: getMyBookmarks
+      tags: [accountData]
+      summary: Get the current user's synced bookmarks
+      parameters:
+        - name: X-Expected-User-Id
+          in: header
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+      responses:
+        "200":
+          description: Current account bookmarks and revision
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetMyBookmarksResponse"
+        "401":
+          description: Sign in required
+    put:
+      operationId: saveMyBookmarks
+      tags: [accountData]
+      summary: Save the current user's synced bookmarks
+      parameters:
+        - name: X-Expected-User-Id
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 255
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveMyBookmarksBody"
+      responses:
+        "200":
+          description: Saved bookmarks and new revision
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SaveMyBookmarksResponse"
+        "400":
+          description: Invalid bookmark data
+        "401":
+          description: Sign in required
+        "409":
+          description: Another device saved newer bookmarks
+  /account-data/password-vault:
+    get:
+      operationId: getMyPasswordVault
+      tags: [accountData]
+      summary: Get the current user's encrypted password vault
+      parameters:
+        - name: X-Expected-User-Id
+          in: header
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+      responses:
+        "200":
+          description: Encrypted vault and revision
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetMyPasswordVaultResponse"
+        "401":
+          description: Sign in required
+    put:
+      operationId: saveMyPasswordVault
+      tags: [accountData]
+      summary: Save the current user's encrypted password vault
+      parameters:
+        - name: X-Expected-User-Id
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 255
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveMyPasswordVaultBody"
+      responses:
+        "200":
+          description: Saved encrypted vault and new revision
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SaveMyPasswordVaultResponse"
+        "400":
+          description: Invalid encrypted vault data
+        "401":
+          description: Sign in required
+        "409":
+          description: Another device saved a newer vault
+    delete:
+      operationId: deleteMyPasswordVault
+      tags: [accountData]
+      summary: Delete the current user's encrypted password vault
+      parameters:
+        - name: X-Expected-User-Id
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 255
+      responses:
+        "200":
+          description: Vault removed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetMyPasswordVaultResponse"
+        "401":
+          description: Sign in required
 components:
   schemas:
+    BookmarkEntry:
+      type: object
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        type:
+          type: string
+          enum: [folder, link]
+        title:
+          type: string
+          minLength: 1
+          maxLength: 256
+        url:
+          type: string
+          maxLength: 2048
+        children:
+          type: array
+          maxItems: 5000
+          items:
+            $ref: "#/components/schemas/BookmarkEntry"
+      required: [id, type, title]
+    GetMyBookmarksResponse:
+      type: object
+      properties:
+        bookmarks:
+          type: array
+          maxItems: 5000
+          items:
+            $ref: "#/components/schemas/BookmarkEntry"
+        revision:
+          type: integer
+          minimum: 0
+      required: [bookmarks, revision]
+    SaveMyBookmarksBody:
+      type: object
+      properties:
+        bookmarks:
+          type: array
+          maxItems: 5000
+          items:
+            $ref: "#/components/schemas/BookmarkEntry"
+        revision:
+          type: integer
+          minimum: 0
+      required: [bookmarks, revision]
+    SaveMyBookmarksResponse:
+      $ref: "#/components/schemas/GetMyBookmarksResponse"
+    PasswordVaultEnvelope:
+      type: object
+      properties:
+        version:
+          type: integer
+          enum: [1]
+        kdf:
+          type: string
+          enum: [PBKDF2-SHA-256]
+        iterations:
+          type: integer
+          minimum: 310000
+          maximum: 2000000
+        salt:
+          type: string
+          minLength: 20
+          maxLength: 64
+          pattern: "^[A-Za-z0-9+/]+={0,2}$"
+        cipher:
+          type: string
+          enum: [AES-GCM]
+        iv:
+          type: string
+          minLength: 12
+          maxLength: 32
+          pattern: "^[A-Za-z0-9+/]+={0,2}$"
+        ciphertext:
+          type: string
+          minLength: 1
+          maxLength: 2000000
+          pattern: "^[A-Za-z0-9+/]+={0,2}$"
+      required: [version, kdf, iterations, salt, cipher, iv, ciphertext]
+    GetMyPasswordVaultResponse:
+      type: object
+      properties:
+        vault:
+          oneOf:
+            - $ref: "#/components/schemas/PasswordVaultEnvelope"
+            - type: "null"
+        revision:
+          type: integer
+          minimum: 0
+      required: [vault, revision]
+    SaveMyPasswordVaultBody:
+      type: object
+      properties:
+        vault:
+          $ref: "#/components/schemas/PasswordVaultEnvelope"
+        revision:
+          type: integer
+          minimum: 0
+      required: [vault, revision]
+    SaveMyPasswordVaultResponse:
+      $ref: "#/components/schemas/GetMyPasswordVaultResponse"
     HealthStatus:
       type: object
       properties:

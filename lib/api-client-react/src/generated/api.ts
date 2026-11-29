@@ -29,6 +29,8 @@ import type {
   FriendRequestInput,
   GetConversationMessagesParams,
   GetGroupConversationMessagesParams,
+  GetMyBookmarksResponse,
+  GetMyPasswordVaultResponse,
   GroupConversation,
   GroupConversationInput,
   GroupMessage,
@@ -43,6 +45,8 @@ import type {
   ProfileInput,
   ProxyStatus,
   PublicSocialProfile,
+  SaveMyBookmarksBody,
+  SaveMyPasswordVaultBody,
   SearchSocialUsersParams,
   UploadUrlRequest,
   UploadUrlResponse
@@ -2220,4 +2224,408 @@ export function useGetSocialUserAvatar<TData = Awaited<ReturnType<typeof getSoci
 
 
 
+
+export const getGetMyBookmarksUrl = () => {
+
+
+
+
+  return `/api/account-data/bookmarks`
+}
+
+/**
+ * @summary Get the current user's synced bookmarks
+ */
+export const getMyBookmarks = async ( options?: Parameters<typeof customFetch>[1]): Promise<GetMyBookmarksResponse> => {
+
+  return customFetch<GetMyBookmarksResponse>(getGetMyBookmarksUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMyBookmarksQueryKey = () => {
+    return [
+    `/api/account-data/bookmarks`
+    ] as const;
+    }
+
+
+export const getGetMyBookmarksQueryOptions = <TData = Awaited<ReturnType<typeof getMyBookmarks>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyBookmarks>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMyBookmarksQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyBookmarks>>> = ({ signal }) => getMyBookmarks({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMyBookmarks>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMyBookmarksQueryResult = NonNullable<Awaited<ReturnType<typeof getMyBookmarks>>>
+export type GetMyBookmarksQueryError = ErrorType<void>
+
+
+/**
+ * @summary Get the current user's synced bookmarks
+ */
+
+export function useGetMyBookmarks<TData = Awaited<ReturnType<typeof getMyBookmarks>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyBookmarks>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMyBookmarksQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSaveMyBookmarksUrl = () => {
+
+
+
+
+  return `/api/account-data/bookmarks`
+}
+
+/**
+ * @summary Save the current user's synced bookmarks
+ */
+export const saveMyBookmarks = async (saveMyBookmarksBody: SaveMyBookmarksBody, options?: Parameters<typeof customFetch>[1]): Promise<GetMyBookmarksResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<GetMyBookmarksResponse>(getSaveMyBookmarksUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(saveMyBookmarksBody)
+  }
+);}
+
+
+
+
+
+export const getSaveMyBookmarksMutationKey = () => ['saveMyBookmarks'] as const;
+
+export const getSaveMyBookmarksMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveMyBookmarks>>, TError,SaveMyBookmarksMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof saveMyBookmarks>>, TError,SaveMyBookmarksMutationVariables, TContext> => {
+
+const mutationKey = getSaveMyBookmarksMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof saveMyBookmarks>>, SaveMyBookmarksMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  saveMyBookmarks(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SaveMyBookmarksMutationResult = NonNullable<Awaited<ReturnType<typeof saveMyBookmarks>>>
+    export type SaveMyBookmarksMutationBody = BodyType<SaveMyBookmarksBody>
+    export type SaveMyBookmarksMutationError = ErrorType<void>
+    export type SaveMyBookmarksMutationVariables = {data: BodyType<SaveMyBookmarksBody>}
+
+    /**
+ * @summary Save the current user's synced bookmarks
+ */
+export const useSaveMyBookmarks = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveMyBookmarks>>, TError,SaveMyBookmarksMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof saveMyBookmarks>>,
+        TError,
+        SaveMyBookmarksMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSaveMyBookmarksMutationOptions(options));
+    }
+
+export const getGetMyPasswordVaultUrl = () => {
+
+
+
+
+  return `/api/account-data/password-vault`
+}
+
+/**
+ * @summary Get the current user's encrypted password vault
+ */
+export const getMyPasswordVault = async ( options?: Parameters<typeof customFetch>[1]): Promise<GetMyPasswordVaultResponse> => {
+
+  return customFetch<GetMyPasswordVaultResponse>(getGetMyPasswordVaultUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMyPasswordVaultQueryKey = () => {
+    return [
+    `/api/account-data/password-vault`
+    ] as const;
+    }
+
+
+export const getGetMyPasswordVaultQueryOptions = <TData = Awaited<ReturnType<typeof getMyPasswordVault>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyPasswordVault>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMyPasswordVaultQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyPasswordVault>>> = ({ signal }) => getMyPasswordVault({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMyPasswordVault>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMyPasswordVaultQueryResult = NonNullable<Awaited<ReturnType<typeof getMyPasswordVault>>>
+export type GetMyPasswordVaultQueryError = ErrorType<void>
+
+
+/**
+ * @summary Get the current user's encrypted password vault
+ */
+
+export function useGetMyPasswordVault<TData = Awaited<ReturnType<typeof getMyPasswordVault>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyPasswordVault>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMyPasswordVaultQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSaveMyPasswordVaultUrl = () => {
+
+
+
+
+  return `/api/account-data/password-vault`
+}
+
+/**
+ * @summary Save the current user's encrypted password vault
+ */
+export const saveMyPasswordVault = async (saveMyPasswordVaultBody: SaveMyPasswordVaultBody, options?: Parameters<typeof customFetch>[1]): Promise<GetMyPasswordVaultResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<GetMyPasswordVaultResponse>(getSaveMyPasswordVaultUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(saveMyPasswordVaultBody)
+  }
+);}
+
+
+
+
+
+export const getSaveMyPasswordVaultMutationKey = () => ['saveMyPasswordVault'] as const;
+
+export const getSaveMyPasswordVaultMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveMyPasswordVault>>, TError,SaveMyPasswordVaultMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof saveMyPasswordVault>>, TError,SaveMyPasswordVaultMutationVariables, TContext> => {
+
+const mutationKey = getSaveMyPasswordVaultMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof saveMyPasswordVault>>, SaveMyPasswordVaultMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  saveMyPasswordVault(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SaveMyPasswordVaultMutationResult = NonNullable<Awaited<ReturnType<typeof saveMyPasswordVault>>>
+    export type SaveMyPasswordVaultMutationBody = BodyType<SaveMyPasswordVaultBody>
+    export type SaveMyPasswordVaultMutationError = ErrorType<void>
+    export type SaveMyPasswordVaultMutationVariables = {data: BodyType<SaveMyPasswordVaultBody>}
+
+    /**
+ * @summary Save the current user's encrypted password vault
+ */
+export const useSaveMyPasswordVault = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveMyPasswordVault>>, TError,SaveMyPasswordVaultMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof saveMyPasswordVault>>,
+        TError,
+        SaveMyPasswordVaultMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSaveMyPasswordVaultMutationOptions(options));
+    }
+
+export const getDeleteMyPasswordVaultUrl = () => {
+
+
+
+
+  return `/api/account-data/password-vault`
+}
+
+/**
+ * @summary Delete the current user's encrypted password vault
+ */
+export const deleteMyPasswordVault = async ( options?: Parameters<typeof customFetch>[1]): Promise<GetMyPasswordVaultResponse> => {
+
+  return customFetch<GetMyPasswordVaultResponse>(getDeleteMyPasswordVaultUrl(),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteMyPasswordVaultMutationKey = () => ['deleteMyPasswordVault'] as const;
+
+export const getDeleteMyPasswordVaultMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteMyPasswordVault>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteMyPasswordVault>>, TError,void, TContext> => {
+
+const mutationKey = getDeleteMyPasswordVaultMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteMyPasswordVault>>, void> = () => {
+
+
+          return  deleteMyPasswordVault(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteMyPasswordVaultMutationResult = NonNullable<Awaited<ReturnType<typeof deleteMyPasswordVault>>>
+
+    export type DeleteMyPasswordVaultMutationError = ErrorType<void>
+
+
+    /**
+ * @summary Delete the current user's encrypted password vault
+ */
+export const useDeleteMyPasswordVault = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteMyPasswordVault>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof deleteMyPasswordVault>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getDeleteMyPasswordVaultMutationOptions(options));
+    }
 

@@ -603,3 +603,274 @@ export const GetSocialUserAvatarParams = zod.object({
 export const GetSocialUserAvatarResponse = zod.unknown()
 
 
+/**
+ * @summary Get the current user's synced bookmarks
+ */
+export const getMyBookmarksHeaderXExpectedUserIdMax = 255;
+
+
+
+export const GetMyBookmarksHeader = zod.object({
+  "X-Expected-User-Id": zod.string().max(getMyBookmarksHeaderXExpectedUserIdMax).optional()
+})
+
+export const getMyBookmarksResponseBookmarksItemIdMax = 128;
+
+export const getMyBookmarksResponseBookmarksItemTitleMax = 256;
+
+export const getMyBookmarksResponseBookmarksItemUrlMax = 2048;
+
+export const getMyBookmarksResponseBookmarksItemChildrenMax = 5000;
+
+export const getMyBookmarksResponseBookmarksMax = 5000;
+
+export const getMyBookmarksResponseRevisionMin = 0;
+
+
+
+export const GetMyBookmarksResponse = zod.object({
+  "bookmarks": zod.array(zod.object({
+  "id": zod.string().min(1).max(getMyBookmarksResponseBookmarksItemIdMax),
+  "type": zod.enum(['folder', 'link']),
+  "title": zod.string().min(1).max(getMyBookmarksResponseBookmarksItemTitleMax),
+  "url": zod.string().max(getMyBookmarksResponseBookmarksItemUrlMax).optional(),
+  "children": zod.array(zod.unknown()).max(getMyBookmarksResponseBookmarksItemChildrenMax).optional()
+})).max(getMyBookmarksResponseBookmarksMax),
+  "revision": zod.number().int().min(getMyBookmarksResponseRevisionMin)
+})
+
+
+/**
+ * @summary Save the current user's synced bookmarks
+ */
+export const saveMyBookmarksHeaderXExpectedUserIdMax = 255;
+
+
+
+export const SaveMyBookmarksHeader = zod.object({
+  "X-Expected-User-Id": zod.string().min(1).max(saveMyBookmarksHeaderXExpectedUserIdMax)
+})
+
+export const saveMyBookmarksBodyBookmarksItemIdMax = 128;
+
+export const saveMyBookmarksBodyBookmarksItemTitleMax = 256;
+
+export const saveMyBookmarksBodyBookmarksItemUrlMax = 2048;
+
+export const saveMyBookmarksBodyBookmarksItemChildrenMax = 5000;
+
+export const saveMyBookmarksBodyBookmarksMax = 5000;
+
+export const saveMyBookmarksBodyRevisionMin = 0;
+
+
+
+export const SaveMyBookmarksBody = zod.object({
+  "bookmarks": zod.array(zod.object({
+  "id": zod.string().min(1).max(saveMyBookmarksBodyBookmarksItemIdMax),
+  "type": zod.enum(['folder', 'link']),
+  "title": zod.string().min(1).max(saveMyBookmarksBodyBookmarksItemTitleMax),
+  "url": zod.string().max(saveMyBookmarksBodyBookmarksItemUrlMax).optional(),
+  "children": zod.array(zod.unknown()).max(saveMyBookmarksBodyBookmarksItemChildrenMax).optional()
+})).max(saveMyBookmarksBodyBookmarksMax),
+  "revision": zod.number().int().min(saveMyBookmarksBodyRevisionMin)
+})
+
+export const saveMyBookmarksResponseBookmarksItemIdMax = 128;
+
+export const saveMyBookmarksResponseBookmarksItemTitleMax = 256;
+
+export const saveMyBookmarksResponseBookmarksItemUrlMax = 2048;
+
+export const saveMyBookmarksResponseBookmarksItemChildrenMax = 5000;
+
+export const saveMyBookmarksResponseBookmarksMax = 5000;
+
+export const saveMyBookmarksResponseRevisionMin = 0;
+
+
+
+export const SaveMyBookmarksResponse = zod.object({
+  "bookmarks": zod.array(zod.object({
+  "id": zod.string().min(1).max(saveMyBookmarksResponseBookmarksItemIdMax),
+  "type": zod.enum(['folder', 'link']),
+  "title": zod.string().min(1).max(saveMyBookmarksResponseBookmarksItemTitleMax),
+  "url": zod.string().max(saveMyBookmarksResponseBookmarksItemUrlMax).optional(),
+  "children": zod.array(zod.unknown()).max(saveMyBookmarksResponseBookmarksItemChildrenMax).optional()
+})).max(saveMyBookmarksResponseBookmarksMax),
+  "revision": zod.number().int().min(saveMyBookmarksResponseRevisionMin)
+})
+
+
+/**
+ * @summary Get the current user's encrypted password vault
+ */
+export const getMyPasswordVaultHeaderXExpectedUserIdMax = 255;
+
+
+
+export const GetMyPasswordVaultHeader = zod.object({
+  "X-Expected-User-Id": zod.string().max(getMyPasswordVaultHeaderXExpectedUserIdMax).optional()
+})
+
+export const getMyPasswordVaultResponseVaultOneIterationsMin = 310000;
+export const getMyPasswordVaultResponseVaultOneIterationsMax = 2000000;
+
+export const getMyPasswordVaultResponseVaultOneSaltMin = 20;
+export const getMyPasswordVaultResponseVaultOneSaltMax = 64;
+
+
+export const getMyPasswordVaultResponseVaultOneSaltRegExp = new RegExp('^[A-Za-z0-9+/]+={0,2}$');
+export const getMyPasswordVaultResponseVaultOneIvMin = 12;
+export const getMyPasswordVaultResponseVaultOneIvMax = 32;
+
+
+export const getMyPasswordVaultResponseVaultOneIvRegExp = new RegExp('^[A-Za-z0-9+/]+={0,2}$');
+export const getMyPasswordVaultResponseVaultOneCiphertextMax = 2000000;
+
+
+export const getMyPasswordVaultResponseVaultOneCiphertextRegExp = new RegExp('^[A-Za-z0-9+/]+={0,2}$');
+export const getMyPasswordVaultResponseRevisionMin = 0;
+
+
+
+export const GetMyPasswordVaultResponse = zod.object({
+  "vault": zod.union([zod.object({
+  "version": zod.literal(1),
+  "kdf": zod.enum(['PBKDF2-SHA-256']),
+  "iterations": zod.number().int().min(getMyPasswordVaultResponseVaultOneIterationsMin).max(getMyPasswordVaultResponseVaultOneIterationsMax),
+  "salt": zod.string().min(getMyPasswordVaultResponseVaultOneSaltMin).max(getMyPasswordVaultResponseVaultOneSaltMax).regex(getMyPasswordVaultResponseVaultOneSaltRegExp),
+  "cipher": zod.enum(['AES-GCM']),
+  "iv": zod.string().min(getMyPasswordVaultResponseVaultOneIvMin).max(getMyPasswordVaultResponseVaultOneIvMax).regex(getMyPasswordVaultResponseVaultOneIvRegExp),
+  "ciphertext": zod.string().min(1).max(getMyPasswordVaultResponseVaultOneCiphertextMax).regex(getMyPasswordVaultResponseVaultOneCiphertextRegExp)
+}),zod.null()]),
+  "revision": zod.number().int().min(getMyPasswordVaultResponseRevisionMin)
+})
+
+
+/**
+ * @summary Save the current user's encrypted password vault
+ */
+export const saveMyPasswordVaultHeaderXExpectedUserIdMax = 255;
+
+
+
+export const SaveMyPasswordVaultHeader = zod.object({
+  "X-Expected-User-Id": zod.string().min(1).max(saveMyPasswordVaultHeaderXExpectedUserIdMax)
+})
+
+export const saveMyPasswordVaultBodyVaultIterationsMin = 310000;
+export const saveMyPasswordVaultBodyVaultIterationsMax = 2000000;
+
+export const saveMyPasswordVaultBodyVaultSaltMin = 20;
+export const saveMyPasswordVaultBodyVaultSaltMax = 64;
+
+
+export const saveMyPasswordVaultBodyVaultSaltRegExp = new RegExp('^[A-Za-z0-9+/]+={0,2}$');
+export const saveMyPasswordVaultBodyVaultIvMin = 12;
+export const saveMyPasswordVaultBodyVaultIvMax = 32;
+
+
+export const saveMyPasswordVaultBodyVaultIvRegExp = new RegExp('^[A-Za-z0-9+/]+={0,2}$');
+export const saveMyPasswordVaultBodyVaultCiphertextMax = 2000000;
+
+
+export const saveMyPasswordVaultBodyVaultCiphertextRegExp = new RegExp('^[A-Za-z0-9+/]+={0,2}$');
+export const saveMyPasswordVaultBodyRevisionMin = 0;
+
+
+
+export const SaveMyPasswordVaultBody = zod.object({
+  "vault": zod.object({
+  "version": zod.literal(1),
+  "kdf": zod.enum(['PBKDF2-SHA-256']),
+  "iterations": zod.number().int().min(saveMyPasswordVaultBodyVaultIterationsMin).max(saveMyPasswordVaultBodyVaultIterationsMax),
+  "salt": zod.string().min(saveMyPasswordVaultBodyVaultSaltMin).max(saveMyPasswordVaultBodyVaultSaltMax).regex(saveMyPasswordVaultBodyVaultSaltRegExp),
+  "cipher": zod.enum(['AES-GCM']),
+  "iv": zod.string().min(saveMyPasswordVaultBodyVaultIvMin).max(saveMyPasswordVaultBodyVaultIvMax).regex(saveMyPasswordVaultBodyVaultIvRegExp),
+  "ciphertext": zod.string().min(1).max(saveMyPasswordVaultBodyVaultCiphertextMax).regex(saveMyPasswordVaultBodyVaultCiphertextRegExp)
+}),
+  "revision": zod.number().int().min(saveMyPasswordVaultBodyRevisionMin)
+})
+
+export const saveMyPasswordVaultResponseVaultOneIterationsMin = 310000;
+export const saveMyPasswordVaultResponseVaultOneIterationsMax = 2000000;
+
+export const saveMyPasswordVaultResponseVaultOneSaltMin = 20;
+export const saveMyPasswordVaultResponseVaultOneSaltMax = 64;
+
+
+export const saveMyPasswordVaultResponseVaultOneSaltRegExp = new RegExp('^[A-Za-z0-9+/]+={0,2}$');
+export const saveMyPasswordVaultResponseVaultOneIvMin = 12;
+export const saveMyPasswordVaultResponseVaultOneIvMax = 32;
+
+
+export const saveMyPasswordVaultResponseVaultOneIvRegExp = new RegExp('^[A-Za-z0-9+/]+={0,2}$');
+export const saveMyPasswordVaultResponseVaultOneCiphertextMax = 2000000;
+
+
+export const saveMyPasswordVaultResponseVaultOneCiphertextRegExp = new RegExp('^[A-Za-z0-9+/]+={0,2}$');
+export const saveMyPasswordVaultResponseRevisionMin = 0;
+
+
+
+export const SaveMyPasswordVaultResponse = zod.object({
+  "vault": zod.union([zod.object({
+  "version": zod.literal(1),
+  "kdf": zod.enum(['PBKDF2-SHA-256']),
+  "iterations": zod.number().int().min(saveMyPasswordVaultResponseVaultOneIterationsMin).max(saveMyPasswordVaultResponseVaultOneIterationsMax),
+  "salt": zod.string().min(saveMyPasswordVaultResponseVaultOneSaltMin).max(saveMyPasswordVaultResponseVaultOneSaltMax).regex(saveMyPasswordVaultResponseVaultOneSaltRegExp),
+  "cipher": zod.enum(['AES-GCM']),
+  "iv": zod.string().min(saveMyPasswordVaultResponseVaultOneIvMin).max(saveMyPasswordVaultResponseVaultOneIvMax).regex(saveMyPasswordVaultResponseVaultOneIvRegExp),
+  "ciphertext": zod.string().min(1).max(saveMyPasswordVaultResponseVaultOneCiphertextMax).regex(saveMyPasswordVaultResponseVaultOneCiphertextRegExp)
+}),zod.null()]),
+  "revision": zod.number().int().min(saveMyPasswordVaultResponseRevisionMin)
+})
+
+
+/**
+ * @summary Delete the current user's encrypted password vault
+ */
+export const deleteMyPasswordVaultHeaderXExpectedUserIdMax = 255;
+
+
+
+export const DeleteMyPasswordVaultHeader = zod.object({
+  "X-Expected-User-Id": zod.string().min(1).max(deleteMyPasswordVaultHeaderXExpectedUserIdMax)
+})
+
+export const deleteMyPasswordVaultResponseVaultOneIterationsMin = 310000;
+export const deleteMyPasswordVaultResponseVaultOneIterationsMax = 2000000;
+
+export const deleteMyPasswordVaultResponseVaultOneSaltMin = 20;
+export const deleteMyPasswordVaultResponseVaultOneSaltMax = 64;
+
+
+export const deleteMyPasswordVaultResponseVaultOneSaltRegExp = new RegExp('^[A-Za-z0-9+/]+={0,2}$');
+export const deleteMyPasswordVaultResponseVaultOneIvMin = 12;
+export const deleteMyPasswordVaultResponseVaultOneIvMax = 32;
+
+
+export const deleteMyPasswordVaultResponseVaultOneIvRegExp = new RegExp('^[A-Za-z0-9+/]+={0,2}$');
+export const deleteMyPasswordVaultResponseVaultOneCiphertextMax = 2000000;
+
+
+export const deleteMyPasswordVaultResponseVaultOneCiphertextRegExp = new RegExp('^[A-Za-z0-9+/]+={0,2}$');
+export const deleteMyPasswordVaultResponseRevisionMin = 0;
+
+
+
+export const DeleteMyPasswordVaultResponse = zod.object({
+  "vault": zod.union([zod.object({
+  "version": zod.literal(1),
+  "kdf": zod.enum(['PBKDF2-SHA-256']),
+  "iterations": zod.number().int().min(deleteMyPasswordVaultResponseVaultOneIterationsMin).max(deleteMyPasswordVaultResponseVaultOneIterationsMax),
+  "salt": zod.string().min(deleteMyPasswordVaultResponseVaultOneSaltMin).max(deleteMyPasswordVaultResponseVaultOneSaltMax).regex(deleteMyPasswordVaultResponseVaultOneSaltRegExp),
+  "cipher": zod.enum(['AES-GCM']),
+  "iv": zod.string().min(deleteMyPasswordVaultResponseVaultOneIvMin).max(deleteMyPasswordVaultResponseVaultOneIvMax).regex(deleteMyPasswordVaultResponseVaultOneIvRegExp),
+  "ciphertext": zod.string().min(1).max(deleteMyPasswordVaultResponseVaultOneCiphertextMax).regex(deleteMyPasswordVaultResponseVaultOneCiphertextRegExp)
+}),zod.null()]),
+  "revision": zod.number().int().min(deleteMyPasswordVaultResponseRevisionMin)
+})
+
+

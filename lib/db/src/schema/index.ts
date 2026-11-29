@@ -19,3 +19,4 @@
 
 export * from "./social";
 export * from "./hosted-images";
+export * from "./account-data";

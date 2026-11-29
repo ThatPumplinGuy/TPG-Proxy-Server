@@ -5,6 +5,112 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+export type BookmarkEntryType = typeof BookmarkEntryType[keyof typeof BookmarkEntryType];
+
+
+export const BookmarkEntryType = {
+  folder: 'folder',
+  link: 'link',
+} as const;
+
+export interface BookmarkEntry {
+  /**
+     * @minLength 1
+     * @maxLength 128
+     */
+  id: string;
+  type: BookmarkEntryType;
+  /**
+     * @minLength 1
+     * @maxLength 256
+     */
+  title: string;
+  /** @maxLength 2048 */
+  url?: string;
+  /** @maxItems 5000 */
+  children?: BookmarkEntry[];
+}
+
+export interface GetMyBookmarksResponse {
+  /** @maxItems 5000 */
+  bookmarks: BookmarkEntry[];
+  /** @minimum 0 */
+  revision: number;
+}
+
+export interface SaveMyBookmarksBody {
+  /** @maxItems 5000 */
+  bookmarks: BookmarkEntry[];
+  /** @minimum 0 */
+  revision: number;
+}
+
+export type SaveMyBookmarksResponse = GetMyBookmarksResponse;
+
+export type PasswordVaultEnvelopeVersion = typeof PasswordVaultEnvelopeVersion[keyof typeof PasswordVaultEnvelopeVersion];
+
+
+export const PasswordVaultEnvelopeVersion = {
+  NUMBER_1: 1,
+} as const;
+
+export type PasswordVaultEnvelopeKdf = typeof PasswordVaultEnvelopeKdf[keyof typeof PasswordVaultEnvelopeKdf];
+
+
+export const PasswordVaultEnvelopeKdf = {
+  'PBKDF2-SHA-256': 'PBKDF2-SHA-256',
+} as const;
+
+export type PasswordVaultEnvelopeCipher = typeof PasswordVaultEnvelopeCipher[keyof typeof PasswordVaultEnvelopeCipher];
+
+
+export const PasswordVaultEnvelopeCipher = {
+  'AES-GCM': 'AES-GCM',
+} as const;
+
+export interface PasswordVaultEnvelope {
+  version: PasswordVaultEnvelopeVersion;
+  kdf: PasswordVaultEnvelopeKdf;
+  /**
+     * @minimum 310000
+     * @maximum 2000000
+     */
+  iterations: number;
+  /**
+     * @minLength 20
+     * @maxLength 64
+     * @pattern ^[A-Za-z0-9+/]+={0,2}$
+     */
+  salt: string;
+  cipher: PasswordVaultEnvelopeCipher;
+  /**
+     * @minLength 12
+     * @maxLength 32
+     * @pattern ^[A-Za-z0-9+/]+={0,2}$
+     */
+  iv: string;
+  /**
+     * @minLength 1
+     * @maxLength 2000000
+     * @pattern ^[A-Za-z0-9+/]+={0,2}$
+     */
+  ciphertext: string;
+}
+
+export interface GetMyPasswordVaultResponse {
+  vault: PasswordVaultEnvelope | null;
+  /** @minimum 0 */
+  revision: number;
+}
+
+export interface SaveMyPasswordVaultBody {
+  vault: PasswordVaultEnvelope;
+  /** @minimum 0 */
+  revision: number;
+}
+
+export type SaveMyPasswordVaultResponse = GetMyPasswordVaultResponse;
+
 export interface HealthStatus {
   status: string;
 }

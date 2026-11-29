@@ -197,6 +197,35 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .settings-row strong { color:var(--accent-color); }
 .danger-btn { width:100%; margin-top:8px; padding:9px; border:1px solid rgba(248,113,113,.2); border-radius:8px; background:transparent; color:#f87171; cursor:pointer; font-size:12px; }
 .danger-btn:hover { background:rgba(248,113,113,.09); }
+.account-data-environment-note { margin-bottom:10px; }
+.account-data-sync-card,.account-data-callout { padding:11px; border:1px solid var(--line); border-radius:9px; background:rgba(255,255,255,.018); }
+.account-data-sync-status { color:rgba(236,240,250,.82); font-size:11px; line-height:1.5; }
+.account-data-actions { display:flex; align-items:center; flex-wrap:wrap; gap:7px; margin-top:10px; }
+.account-data-button { min-height:31px; padding:6px 9px; border:1px solid rgba(255,255,255,.1); border-radius:7px; background:rgba(255,255,255,.035); color:rgba(236,240,250,.82); cursor:pointer; font-size:10px; font-weight:600; }
+.account-data-button:hover:not(:disabled) { background:rgba(255,255,255,.09); color:#fff; }
+.account-data-button.primary { border-color:color-mix(in srgb,var(--accent-color) 30%,transparent); background:color-mix(in srgb,var(--accent-color) 12%,transparent); color:var(--accent-color); }
+.account-data-button:disabled { opacity:.4; cursor:not-allowed; }
+.account-data-count { margin-left:auto; color:rgba(218,224,238,.48); font-size:10px; }
+.account-data-file-input { display:none; }
+.account-data-error,.account-data-success { margin:9px 0 0; padding:8px 9px; border-radius:7px; font-size:10px; line-height:1.5; }
+.account-data-error { border:1px solid rgba(248,113,113,.2); background:rgba(248,113,113,.06); color:#f2aaaa; }
+.account-data-success { border:1px solid color-mix(in srgb,var(--accent-color) 22%,transparent); background:color-mix(in srgb,var(--accent-color) 6%,transparent); color:color-mix(in srgb,var(--accent-color) 74%,white); }
+.account-data-vault-lock,.account-data-password-form { display:grid; gap:9px; margin-top:10px; }
+.account-data-field { display:grid; gap:5px; color:rgba(218,224,238,.66); font-size:10px; }
+.account-data-field input,.account-data-field textarea { width:100%; min-width:0; min-height:33px; padding:7px 9px; border:1px solid rgba(255,255,255,.1); border-radius:7px; background:#121722; color:#edf1f7; font-size:11px; }
+.account-data-field textarea { min-height:56px; resize:vertical; }
+.account-data-vault-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:10px; color:rgba(236,240,250,.7); font-size:10px; }
+.account-data-password-list { display:grid; gap:6px; max-height:200px; margin-top:9px; overflow:auto; }
+.account-data-password-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px; border:1px solid var(--line); border-radius:7px; }
+.account-data-password-row > div { display:grid; min-width:0; gap:3px; }
+.account-data-password-row strong,.account-data-password-row span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.account-data-password-row strong { color:rgba(244,246,251,.84); font-size:10px; }
+.account-data-password-row span { max-width:220px; color:rgba(218,224,238,.42); font-size:9px; }
+.account-data-remove { flex:none; padding:4px 6px; border:0; border-radius:5px; background:transparent; color:#f2aaaa; cursor:pointer; font-size:9px; }
+.account-data-remove:hover:not(:disabled) { background:rgba(248,113,113,.1); }
+.account-data-remove:disabled { opacity:.45; cursor:not-allowed; }
+.account-data-vault-actions { margin-top:12px; }
+.import-passphrase-field { margin-top:10px; }
 .runtime-detail { margin:0; padding:10px; border:1px solid var(--line); border-radius:8px; color:rgba(236,240,250,.62); font-size:12px; line-height:1.5; }
 .about-card { display:flex; flex-direction:column; gap:6px; padding:12px; border:1px solid var(--line); border-radius:9px; }
 .about-card strong { font-size:13px; }
