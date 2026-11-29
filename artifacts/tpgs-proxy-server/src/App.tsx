@@ -71,7 +71,14 @@ type FolderDialogState =
   | ({ mode: 'actions' | 'rename' | 'delete' } & BookmarkDialogTarget);
 type SearchEngine = { label: string; url: string };
 type ToolbarControlVisibility = { extensions: boolean; moreOptions: boolean; diagnostics: boolean; movies: boolean };
-type SiteShortcut = { name: string; domain: string; url?: string; accentColor?: string };
+type SiteShortcut = {
+  name: string;
+  domain: string;
+  url?: string;
+  accentColor?: string;
+  faviconUrl?: string;
+  faviconFallbackUrl?: string;
+};
 type TabRecord = { id: string; title: string; url: string; pendingUrl: string; home: boolean; favicon?: string; faviconFallback?: string };
 type ProxyFrame = {
   go: (url: string) => Promise<void> | void;
@@ -629,7 +636,14 @@ const QUICK_LINKS: SiteShortcut[] = [
   { name: 'Google', domain: 'google.com' },
 ];
 const MOVIE_SITES: SiteShortcut[] = [
-  { name: 'Nexa', domain: 'nexa.mov', url: 'https://nexa.mov', accentColor: '#7b63f5' },
+  {
+    name: 'Nexa',
+    domain: 'nexa.mov',
+    url: 'https://nexa.mov',
+    accentColor: '#7b63f5',
+    faviconUrl: 'https://nexa.mov/icon-512.png',
+    faviconFallbackUrl: 'https://nexa.mov/apple-touch-icon.png',
+  },
   { name: 'NovaHD', domain: 'novahd.cc', url: 'https://novahd.cc', accentColor: '#3299f2' },
   { name: 'Bflix', domain: 'bflix.se', url: 'https://bflix.se/home/', accentColor: '#53a936' },
   { name: 'CineHD', domain: 'cinehd.vc', url: 'https://cinehd.vc/home', accentColor: '#ec6957' },
@@ -1731,7 +1745,17 @@ function ProxyBrowser() {
                     data-testid={`tile-movie-${site.domain}`}
                     onClick={() => activeTab && navigateTab(activeTab.id, site.url || `https://${site.domain}`)}>
                     <span className="movie-site-tile-icon">
-                      <img src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(site.domain)}&sz=128`} alt="" />
+                      <img
+                        src={site.faviconUrl || `https://www.google.com/s2/favicons?domain=${encodeURIComponent(site.domain)}&sz=128`}
+                        alt=""
+                        data-testid={`favicon-movie-${site.domain}`}
+                        onError={(event) => {
+                          if (site.faviconFallbackUrl && event.currentTarget.dataset.fallback !== 'used') {
+                            event.currentTarget.dataset.fallback = 'used';
+                            event.currentTarget.src = site.faviconFallbackUrl;
+                          }
+                        }}
+                      />
                     </span>
                     <strong>{site.name}</strong>
                   </button>
