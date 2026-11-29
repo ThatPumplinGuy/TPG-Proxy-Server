@@ -67,6 +67,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .chrome-icon:hover:not(:disabled) { color:rgba(255,255,255,.94); background:rgba(255,255,255,.09); }
 .chrome-icon:disabled { opacity:.24; cursor:default; }
 .chrome-icon svg { width:15px; height:15px; stroke:currentColor; }
+.chrome-icon .chrome-extension-glyph { width:18px; height:18px; }
+.chrome-icon.is-active { color:var(--accent-color); background:color-mix(in srgb,var(--accent-color) 10%,transparent); }
 .add-tab { margin-right:3px; }
 .address-row { min-height:41px; display:flex; align-items:center; gap:6px; padding:4px 12px 6px; border-bottom:1px solid rgba(255,255,255,.045); }
 .nav-controls { display:flex; gap:2px; }
@@ -150,6 +152,26 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .usage-note { max-width:470px; margin:-10px 0 0; color:rgba(218,224,238,.27); font-size:10px; line-height:1.5; text-align:center; }
 .proxy-frame { display:none; width:100%; min-height:0; flex:1; border:0; background:#fff; }
 .proxy-frame.visible { display:block; }
+.movies-hub { position:absolute; z-index:4; inset:0; display:flex; flex-direction:column; overflow:auto; background:radial-gradient(ellipse at 12% 0%,rgba(43,73,97,.2),transparent 45%),radial-gradient(ellipse at 92% 100%,rgba(0,245,138,.07),transparent 40%),#0d1118; }
+.movies-hub-topbar { display:flex; min-height:46px; align-items:center; padding:0 20px; border-bottom:1px solid rgba(255,255,255,.06); background:rgba(8,12,18,.52); }
+.movies-back-button { display:flex; align-items:center; gap:7px; padding:6px 8px; border:0; border-radius:6px; background:transparent; color:#a5afbd; cursor:pointer; font-size:11px; }
+.movies-back-button:hover { background:rgba(255,255,255,.06); color:#f1f4f8; }
+.movies-hub-content { width:min(100%,1120px); margin:0 auto; padding:29px 24px 40px; }
+.movies-hub-heading { display:flex; align-items:center; gap:13px; margin-bottom:25px; }
+.movies-hub-icon,.movies-empty-icon { display:grid; flex:none; place-items:center; border:1px solid rgba(0,245,138,.17); background:rgba(0,245,138,.07); color:var(--accent-color); }
+.movies-hub-icon { width:42px; height:42px; border-radius:12px; }
+.movies-hub-heading h1 { margin:0; color:#f1f4f8; font-size:22px; letter-spacing:-.04em; }
+.movies-hub-heading p { margin:5px 0 0; color:#838e9d; font-size:11px; }
+.movie-site-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(155px,1fr)); gap:13px; }
+.movie-site-tile { position:relative; display:flex; min-width:0; aspect-ratio:1.75; flex-direction:column; align-items:center; justify-content:center; gap:10px; padding:14px; overflow:hidden; border:1px solid rgba(255,255,255,.085); border-radius:11px; background:linear-gradient(145deg,rgba(35,46,61,.96),rgba(19,25,35,.98)); color:#e7edf4; cursor:pointer; transition:transform .16s,border-color .16s,background .16s; }
+.movie-site-tile:hover { transform:translateY(-2px); border-color:color-mix(in srgb,var(--accent-color) 38%,transparent); background:linear-gradient(145deg,rgba(43,57,73,.98),rgba(19,27,37,.98)); }
+.movie-site-tile-icon { display:grid; width:46px; height:46px; place-items:center; overflow:hidden; border:1px solid rgba(255,255,255,.08); border-radius:12px; background:rgba(255,255,255,.08); }
+.movie-site-tile-icon img { display:block; width:30px; height:30px; object-fit:contain; }
+.movie-site-tile strong { max-width:100%; overflow:hidden; color:#edf1f6; font-size:12px; font-weight:600; text-overflow:ellipsis; white-space:nowrap; }
+.movies-empty-state { display:flex; min-height:205px; flex-direction:column; align-items:center; justify-content:center; margin-top:12px; padding:28px 18px; border:1px dashed rgba(255,255,255,.1); border-radius:14px; background:rgba(255,255,255,.018); text-align:center; }
+.movies-empty-icon { width:48px; height:48px; border-radius:14px; }
+.movies-empty-state h2 { margin:15px 0 6px; color:#e9eef5; font-size:15px; font-weight:600; }
+.movies-empty-state p { max-width:350px; margin:0; color:#86919f; font-size:11px; line-height:1.5; }
 
 .drawer { position:fixed; inset:0; z-index:30; display:flex; justify-content:flex-end; }
 .drawer-overlay { position:absolute; inset:0; border:0; background:rgba(0,0,0,.48); cursor:default; }
@@ -189,10 +211,11 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .extensions-popover-list { display:flex; flex-direction:column; gap:3px; padding:7px; }
 .extension-shortcut { display:flex; align-items:center; gap:10px; width:100%; padding:8px; border:0; border-radius:8px; background:transparent; color:#cbd2dc; text-align:left; cursor:pointer; }
 .extension-shortcut:hover { background:rgba(255,255,255,.06); }
-.extension-shortcut-icon,.extension-store-icon { display:grid; flex:none; place-items:center; border:1px solid rgba(255,255,255,.09); border-radius:9px; background:#1b222c; color:#dbe2ec; }
+.extension-shortcut-icon,.extension-store-icon { position:relative; display:grid; flex:none; place-items:center; border:1px solid rgba(255,255,255,.09); border-radius:9px; background:#1b222c; color:#dbe2ec; }
 .extension-shortcut-icon { width:34px; height:34px; }
 .extension-shortcut-icon.is-spotify,.extension-store-icon.is-spotify { color:#1ed760; }
 .extension-shortcut-icon.is-discord,.extension-store-icon.is-discord { color:#8798ff; }
+.diagnostics-shortcut-icon.has-diagnostics { color:var(--accent-color); }
 .extension-shortcut-copy { display:flex; min-width:0; flex:1; flex-direction:column; gap:3px; }
 .extension-shortcut-copy strong { overflow:hidden; font-size:11px; font-weight:600; text-overflow:ellipsis; white-space:nowrap; }
 .extension-shortcut-copy small { color:#87919f; font-size:10px; }
@@ -273,6 +296,11 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   .site-name { font-size:11px; }
   .extensions-popover,.spotify-mini-player,.discord-mini-panel { right:8px; width:calc(100vw - 16px); }
   .extension-store-drawer { width:100vw; }
+  .movies-hub-topbar { padding-inline:10px; }
+  .movies-hub-content { padding:22px 13px 30px; }
+  .movies-hub-heading h1 { font-size:19px; }
+  .movie-site-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+  .movie-site-tile { aspect-ratio:1.4; padding:10px; }
 }
 @media (max-height:700px) {
   .new-tab-page { padding-top:18px; }
