@@ -760,14 +760,6 @@ function loadBootstrapScript(): Promise<void> {
   });
 }
 
-function ChromeExtensionsGlyph() {
-  return (
-    <svg className="chrome-extension-glyph" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M20.5 11H19V7c0-1.1-.9-2-2-2h-4V3.5C13 2.12 11.88 1 10.5 1S8 2.12 8 3.5V5H4c-1.1 0-2 .9-2 2v3.8a2.57 2.57 0 1 1 0 5.14V19c0 1.1.9 2 2 2h4v-1.5a2.5 2.5 0 1 1 5 0V21h4c1.1 0 2-.9 2-2v-4h1.5a2.5 2.5 0 1 0 0-5Z" />
-    </svg>
-  );
-}
-
 function initializeProxyRuntime(): Promise<ScramjetController> {
   if (!window.scramjetBootstrapPromise) {
     window.scramjetBootstrapPromise = loadBootstrapScript()
@@ -1546,13 +1538,9 @@ function ProxyBrowser() {
             </button>
             <button className="chrome-icon address-go" type="submit" title="Go" aria-label="Go" data-testid="button-address-go"><ArrowRight size={13} /></button>
           </form>
-          {toolbarVisibility.extensions && <button ref={extensionsButtonRef} className="chrome-icon" type="button" title="Extensions" aria-label="Extensions"
-            aria-expanded={extensionsPopupOpen} data-testid="button-extensions" onClick={toggleExtensionsPopup}>
-            <ChromeExtensionsGlyph />
-          </button>}
-          {toolbarVisibility.movies && <button className={`chrome-icon${moviesPageOpen ? ' is-active' : ''}`} type="button" title="Movies & Shows" aria-label="Open Movies and Shows"
-            aria-pressed={moviesPageOpen} data-testid="button-movies" onClick={openMoviesPage}>
-            <Film size={16} strokeWidth={1.6} />
+          {toolbarVisibility.extensions && <button ref={extensionsButtonRef} className={`chrome-icon more-options-trigger${extensionsPopupOpen ? ' is-active' : ''}`} type="button" title="More options" aria-label="More options"
+            aria-expanded={extensionsPopupOpen} data-testid="button-more-options" onClick={toggleExtensionsPopup}>
+            <ChevronDown size={17} strokeWidth={1.8} />
           </button>}
           <button className="chrome-icon" type="button" title="Settings" aria-label="Settings" data-testid="button-settings" onClick={() => { setMoviesPageOpen(false); setDrawer('settings'); }}><Settings2 size={15} /></button>
           <button className={`profile-trigger${signedIn && socialProfile.data?.avatarUrl ? ' has-avatar' : ''}`} type="button" title={signedIn ? 'Account and social' : 'Sign in or open social'} aria-label="Open account and social panel" data-testid="button-social-profile" onClick={() => setSocialOpen(true)}>
@@ -1593,12 +1581,28 @@ function ProxyBrowser() {
       </header>
 
       {extensionsPopupOpen && (
-        <section className="extensions-popover" ref={extensionsPopupRef} role="dialog" aria-label="Installed extensions" data-testid="panel-extensions-popover">
+        <section className="extensions-popover" ref={extensionsPopupRef} role="dialog" aria-label="More options" data-testid="panel-extensions-popover">
           <div className="extensions-popover-header">
-            <strong>Extensions</strong>
-            <button className="chrome-icon" type="button" aria-label="Close Extensions" onClick={() => setExtensionsPopupOpen(false)}><X size={15} /></button>
+            <strong>More options</strong>
+            <button className="chrome-icon" type="button" aria-label="Close More options" onClick={() => setExtensionsPopupOpen(false)}><X size={15} /></button>
           </div>
           <div className="extensions-popover-list">
+            {toolbarVisibility.movies && <button className="extension-shortcut" type="button" aria-label="Open Movies and Shows"
+              aria-pressed={moviesPageOpen} data-testid="button-open-movies" onClick={openMoviesPage}>
+              <span className="extension-shortcut-icon is-movies"><Film size={17} /></span>
+              <span className="extension-shortcut-copy"><strong>Movies &amp; Shows</strong><small>Browse your movie and show sites</small></span>
+              <ChevronRight size={15} />
+            </button>}
+            {toolbarVisibility.diagnostics && <button className="extension-shortcut" type="button"
+              aria-label="Open proxy diagnostics" data-testid="button-diagnostics"
+              onClick={() => { setMoviesPageOpen(false); setExtensionsPopupOpen(false); setDrawer('diagnostics'); }}>
+              <span className={`extension-shortcut-icon diagnostics-shortcut-icon${proxyDiagnostics.length ? ' has-diagnostics' : ''}`}>
+                <Activity size={16} />
+                {proxyDiagnostics.length > 0 && <span className="diagnostics-badge">{proxyDiagnostics.length > 9 ? '9+' : proxyDiagnostics.length}</span>}
+              </span>
+              <span className="extension-shortcut-copy"><strong>Proxy diagnostics</strong><small>{proxyDiagnostics.length ? `${proxyDiagnostics.length} recent request issues` : 'Recent request errors'}</small></span>
+              <ChevronRight size={15} />
+            </button>}
             {installedExtensions.map((id) => {
               const extension = EXTENSION_CATALOG.find((candidate) => candidate.id === id);
               if (!extension) return null;
@@ -1616,16 +1620,6 @@ function ProxyBrowser() {
               );
             })}
             {installedExtensions.length === 0 && <p className="extension-popover-empty">No extensions installed yet.</p>}
-            {toolbarVisibility.diagnostics && <button className="extension-shortcut diagnostics-shortcut" type="button"
-              aria-label="Open proxy diagnostics" data-testid="button-diagnostics"
-              onClick={() => { setMoviesPageOpen(false); setExtensionsPopupOpen(false); setDrawer('diagnostics'); }}>
-              <span className={`extension-shortcut-icon diagnostics-shortcut-icon${proxyDiagnostics.length ? ' has-diagnostics' : ''}`}>
-                <Activity size={16} />
-                {proxyDiagnostics.length > 0 && <span className="diagnostics-badge">{proxyDiagnostics.length > 9 ? '9+' : proxyDiagnostics.length}</span>}
-              </span>
-              <span className="extension-shortcut-copy"><strong>Proxy diagnostics</strong><small>{proxyDiagnostics.length ? `${proxyDiagnostics.length} recent request issues` : 'Recent request errors'}</small></span>
-              <ChevronRight size={15} />
-            </button>}
           </div>
           <button className="extension-store-open" type="button" data-testid="button-open-extension-store" onClick={openExtensionStore}>
             Open Extension Store <ArrowUpRight size={14} />
@@ -1741,8 +1735,8 @@ function ProxyBrowser() {
             <section className="settings-section">
               <h3>Toolbar and menu buttons</h3>
               <label className="setting-toggle-row">
-                <span className="setting-toggle-copy"><strong>Extensions</strong><small>Show the puzzle menu in the toolbar.</small></span>
-                <input type="checkbox" role="switch" aria-label="Show Extensions button" checked={toolbarVisibility.extensions}
+                <span className="setting-toggle-copy"><strong>More options</strong><small>Show the V menu in the toolbar.</small></span>
+                <input type="checkbox" role="switch" aria-label="Show More options button" checked={toolbarVisibility.extensions}
                   data-testid="input-toolbar-extensions" onChange={(event) => {
                     const visible = event.target.checked;
                     setToolbarVisibility((previous) => ({ ...previous, extensions: visible }));
@@ -1750,7 +1744,7 @@ function ProxyBrowser() {
                   }} />
               </label>
               <label className="setting-toggle-row">
-                <span className="setting-toggle-copy"><strong>Movies &amp; Shows</strong><small>Show the movie-sites page button in the toolbar.</small></span>
+                <span className="setting-toggle-copy"><strong>Movies &amp; Shows</strong><small>Show this option inside the More menu.</small></span>
                 <input type="checkbox" role="switch" aria-label="Show Movies and Shows button" checked={toolbarVisibility.movies}
                   data-testid="input-toolbar-movies" onChange={(event) => {
                     const visible = event.target.checked;
@@ -1759,8 +1753,8 @@ function ProxyBrowser() {
                   }} />
               </label>
               <label className="setting-toggle-row">
-                <span className="setting-toggle-copy"><strong>Proxy diagnostics</strong><small>Show recent request diagnostics inside the Extensions menu.</small></span>
-                <input type="checkbox" role="switch" aria-label="Show Proxy Diagnostics in Extensions" checked={toolbarVisibility.diagnostics}
+                <span className="setting-toggle-copy"><strong>Proxy diagnostics</strong><small>Show recent request diagnostics inside the More menu.</small></span>
+                <input type="checkbox" role="switch" aria-label="Show Proxy Diagnostics in More options" checked={toolbarVisibility.diagnostics}
                   data-testid="input-extension-diagnostics" onChange={(event) => setToolbarVisibility((previous) => ({ ...previous, diagnostics: event.target.checked }))} />
               </label>
               <p className="setting-note">Settings and Profile remain available.</p>

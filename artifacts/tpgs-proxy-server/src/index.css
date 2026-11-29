@@ -67,7 +67,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .chrome-icon:hover:not(:disabled) { color:rgba(255,255,255,.94); background:rgba(255,255,255,.09); }
 .chrome-icon:disabled { opacity:.24; cursor:default; }
 .chrome-icon svg { width:15px; height:15px; stroke:currentColor; }
-.chrome-icon .chrome-extension-glyph { width:18px; height:18px; }
+.more-options-trigger svg { width:16px; height:16px; }
 .chrome-icon.is-active { color:var(--accent-color); background:color-mix(in srgb,var(--accent-color) 10%,transparent); }
 .add-tab { margin-right:3px; }
 .address-row { min-height:41px; display:flex; align-items:center; gap:6px; padding:4px 12px 6px; border-bottom:1px solid rgba(255,255,255,.045); }
@@ -215,6 +215,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .extension-shortcut-icon { width:34px; height:34px; }
 .extension-shortcut-icon.is-spotify,.extension-store-icon.is-spotify { color:#1ed760; }
 .extension-shortcut-icon.is-discord,.extension-store-icon.is-discord { color:#8798ff; }
+.extension-shortcut-icon.is-movies { color:#b4c5d7; }
 .diagnostics-shortcut-icon.has-diagnostics { color:var(--accent-color); }
 .extension-shortcut-copy { display:flex; min-width:0; flex:1; flex-direction:column; gap:3px; }
 .extension-shortcut-copy strong { overflow:hidden; font-size:11px; font-weight:600; text-overflow:ellipsis; white-space:nowrap; }
