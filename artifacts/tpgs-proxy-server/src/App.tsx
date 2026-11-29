@@ -70,7 +70,7 @@ type FolderDialogState =
   | { mode: 'create' }
   | ({ mode: 'actions' | 'rename' | 'delete' } & BookmarkDialogTarget);
 type SearchEngine = { label: string; url: string };
-type ToolbarControlVisibility = { extensions: boolean; diagnostics: boolean; movies: boolean };
+type ToolbarControlVisibility = { extensions: boolean; moreOptions: boolean; diagnostics: boolean; movies: boolean };
 type SiteShortcut = { name: string; domain: string; url?: string };
 type TabRecord = { id: string; title: string; url: string; pendingUrl: string; home: boolean; favicon?: string; faviconFallback?: string };
 type ProxyFrame = {
@@ -640,7 +640,7 @@ const ENGINE_KEY = 'wpv_search_engine_v2';
 const ACCENT_KEY = 'wpv_accent_v2';
 const TOOLBAR_VISIBILITY_KEY = 'wpv_toolbar_visibility_v1';
 const DEFAULT_SPOTIFY_ITEM_URL = 'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M';
-const DEFAULT_TOOLBAR_VISIBILITY: ToolbarControlVisibility = { extensions: true, diagnostics: true, movies: true };
+const DEFAULT_TOOLBAR_VISIBILITY: ToolbarControlVisibility = { extensions: true, moreOptions: true, diagnostics: true, movies: true };
 const SITE_NAME_OVERRIDES: Array<[string, string]> = [
   ['spotify.com', 'Spotify'],
   ['discord.com', 'Discord'],
@@ -676,6 +676,7 @@ function loadToolbarVisibility(): ToolbarControlVisibility {
     const value = JSON.parse(localStorage.getItem(TOOLBAR_VISIBILITY_KEY) || 'null') as Partial<ToolbarControlVisibility> | null;
     return {
       extensions: typeof value?.extensions === 'boolean' ? value.extensions : true,
+      moreOptions: typeof value?.moreOptions === 'boolean' ? value.moreOptions : true,
       diagnostics: typeof value?.diagnostics === 'boolean' ? value.diagnostics : true,
       movies: typeof value?.movies === 'boolean' ? value.movies : true,
     };
@@ -778,6 +779,14 @@ function initializeProxyRuntime(): Promise<ScramjetController> {
   return window.scramjetBootstrapPromise;
 }
 
+function ChromeExtensionsGlyph() {
+  return (
+    <svg className="chrome-extension-glyph" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M20.5 11H19V7c0-1.1-.9-2-2-2h-4V3.5C13 2.12 11.88 1 10.5 1S8 2.12 8 3.5V5H4c-1.1 0-2 .9-2 2v3.8a2.57 2.57 0 1 1 0 5.14V19c0 1.1.9 2 2 2h4v-1.5a2.5 2.5 0 1 1 5 0V21h4c1.1 0 2-.9 2-2v-4h1.5a2.5 2.5 0 1 0 0-5Z" />
+    </svg>
+  );
+}
+
 function ProxyBrowser() {
   const { isSignedIn } = useUser();
   const [, setLocation] = useLocation();
@@ -822,6 +831,7 @@ function ProxyBrowser() {
   const [drawer, setDrawer] = useState<'settings' | 'extension-store' | 'diagnostics' | null>(null);
   const [installedExtensions, setInstalledExtensions] = useState<ExtensionId[]>(loadInstalledExtensions);
   const [extensionsPopupOpen, setExtensionsPopupOpen] = useState(false);
+  const [moreOptionsOpen, setMoreOptionsOpen] = useState(false);
   const [moviesPageOpen, setMoviesPageOpen] = useState(false);
   const [spotifyMiniPlayerOpen, setSpotifyMiniPlayerOpen] = useState(false);
   const [spotifyPlayerInitialized, setSpotifyPlayerInitialized] = useState(false);
@@ -844,6 +854,8 @@ function ProxyBrowser() {
   const folderCreateButtonRef = useRef<HTMLButtonElement>(null);
   const extensionsButtonRef = useRef<HTMLButtonElement>(null);
   const extensionsPopupRef = useRef<HTMLDivElement>(null);
+  const moreOptionsButtonRef = useRef<HTMLButtonElement>(null);
+  const moreOptionsPopupRef = useRef<HTMLElement>(null);
   const spotifyPlayerPopupRef = useRef<HTMLElement>(null);
   const discordMiniPanelRef = useRef<HTMLElement>(null);
   const iframeRefs = useRef<Record<string, HTMLIFrameElement | null>>({});
@@ -1016,13 +1028,16 @@ function ProxyBrowser() {
   }, [activeTabId, activeTab?.url]);
 
   useEffect(() => {
-    if (!extensionsPopupOpen && !spotifyMiniPlayerOpen && !discordMiniPanelOpen) return;
+    if (!extensionsPopupOpen && !moreOptionsOpen && !spotifyMiniPlayerOpen && !discordMiniPanelOpen) return;
     const onPointerDown = (event: PointerEvent) => {
       if (!(event.target instanceof Node)) return;
       const target = event.target;
       if (extensionsPopupOpen
         && !extensionsPopupRef.current?.contains(target)
         && !extensionsButtonRef.current?.contains(target)) setExtensionsPopupOpen(false);
+      if (moreOptionsOpen
+        && !moreOptionsPopupRef.current?.contains(target)
+        && !moreOptionsButtonRef.current?.contains(target)) setMoreOptionsOpen(false);
       if (spotifyMiniPlayerOpen
         && !spotifyPlayerPopupRef.current?.contains(target)
         && !extensionsButtonRef.current?.contains(target)) setSpotifyMiniPlayerOpen(false);
@@ -1033,6 +1048,7 @@ function ProxyBrowser() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       setExtensionsPopupOpen(false);
+      setMoreOptionsOpen(false);
       setSpotifyMiniPlayerOpen(false);
       setDiscordMiniPanelOpen(false);
     };
@@ -1042,7 +1058,7 @@ function ProxyBrowser() {
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [extensionsPopupOpen, spotifyMiniPlayerOpen, discordMiniPanelOpen]);
+  }, [extensionsPopupOpen, moreOptionsOpen, spotifyMiniPlayerOpen, discordMiniPanelOpen]);
 
   useEffect(() => {
     if (apiRuntimeState !== 'ready' || controller || bootstrapState !== 'pending') return;
@@ -1260,12 +1276,23 @@ function ProxyBrowser() {
     setMoviesPageOpen(false);
     setSpotifyMiniPlayerOpen(false);
     setDiscordMiniPanelOpen(false);
+    setMoreOptionsOpen(false);
     setExtensionsPopupOpen((open) => !open);
+  };
+
+  const toggleMoreOptions = () => {
+    setDrawer(null);
+    setMoviesPageOpen(false);
+    setSpotifyMiniPlayerOpen(false);
+    setDiscordMiniPanelOpen(false);
+    setExtensionsPopupOpen(false);
+    setMoreOptionsOpen((open) => !open);
   };
 
   const openExtensionStore = () => {
     setMoviesPageOpen(false);
     setExtensionsPopupOpen(false);
+    setMoreOptionsOpen(false);
     setSpotifyMiniPlayerOpen(false);
     setDiscordMiniPanelOpen(false);
     setDrawer('extension-store');
@@ -1274,6 +1301,7 @@ function ProxyBrowser() {
   const openMoviesPage = () => {
     setMoviesPageOpen((open) => !open);
     setExtensionsPopupOpen(false);
+    setMoreOptionsOpen(false);
     setSpotifyMiniPlayerOpen(false);
     setDiscordMiniPanelOpen(false);
     setDrawer(null);
@@ -1293,6 +1321,7 @@ function ProxyBrowser() {
     setSpotifyMiniPlayerOpen(true);
     setMoviesPageOpen(false);
     setExtensionsPopupOpen(false);
+    setMoreOptionsOpen(false);
     setDiscordMiniPanelOpen(false);
     setDrawer(null);
   };
@@ -1305,6 +1334,7 @@ function ProxyBrowser() {
   const openDiscordMiniPanel = () => {
     if (!installedExtensions.includes('discord-mini-panel')) return;
     setExtensionsPopupOpen(false);
+    setMoreOptionsOpen(false);
     setSpotifyMiniPlayerOpen(false);
     setDiscordMiniPanelOpen(true);
     setMoviesPageOpen(false);
@@ -1315,6 +1345,7 @@ function ProxyBrowser() {
     openProxyTabFromSite('https://discord.com');
     setDiscordMiniPanelOpen(false);
     setExtensionsPopupOpen(false);
+    setMoreOptionsOpen(false);
   };
 
   const toggleInstalledExtension = (id: ExtensionId) => {
@@ -1538,9 +1569,13 @@ function ProxyBrowser() {
             </button>
             <button className="chrome-icon address-go" type="submit" title="Go" aria-label="Go" data-testid="button-address-go"><ArrowRight size={13} /></button>
           </form>
-          {toolbarVisibility.extensions && <button ref={extensionsButtonRef} className={`chrome-icon more-options-trigger${extensionsPopupOpen ? ' is-active' : ''}`} type="button" title="More options" aria-label="More options"
-            aria-expanded={extensionsPopupOpen} data-testid="button-more-options" onClick={toggleExtensionsPopup}>
+          {toolbarVisibility.moreOptions && <button ref={moreOptionsButtonRef} className={`chrome-icon more-options-trigger${moreOptionsOpen ? ' is-active' : ''}`} type="button" title="More options" aria-label="More options"
+            aria-expanded={moreOptionsOpen} data-testid="button-more-options" onClick={toggleMoreOptions}>
             <ChevronDown size={17} strokeWidth={1.8} />
+          </button>}
+          {toolbarVisibility.extensions && <button ref={extensionsButtonRef} className="chrome-icon" type="button" title="Extensions" aria-label="Extensions"
+            aria-expanded={extensionsPopupOpen} data-testid="button-extensions" onClick={toggleExtensionsPopup}>
+            <ChromeExtensionsGlyph />
           </button>}
           <button className="chrome-icon" type="button" title="Settings" aria-label="Settings" data-testid="button-settings" onClick={() => { setMoviesPageOpen(false); setDrawer('settings'); }}><Settings2 size={15} /></button>
           <button className={`profile-trigger${signedIn && socialProfile.data?.avatarUrl ? ' has-avatar' : ''}`} type="button" title={signedIn ? 'Account and social' : 'Sign in or open social'} aria-label="Open account and social panel" data-testid="button-social-profile" onClick={() => setSocialOpen(true)}>
@@ -1580,11 +1615,11 @@ function ProxyBrowser() {
         </nav>
       </header>
 
-      {extensionsPopupOpen && (
-        <section className="extensions-popover" ref={extensionsPopupRef} role="dialog" aria-label="More options" data-testid="panel-extensions-popover">
+      {moreOptionsOpen && (
+        <section className="extensions-popover" ref={moreOptionsPopupRef} role="dialog" aria-label="More options" data-testid="panel-more-options">
           <div className="extensions-popover-header">
             <strong>More options</strong>
-            <button className="chrome-icon" type="button" aria-label="Close More options" onClick={() => setExtensionsPopupOpen(false)}><X size={15} /></button>
+            <button className="chrome-icon" type="button" aria-label="Close More options" onClick={() => setMoreOptionsOpen(false)}><X size={15} /></button>
           </div>
           <div className="extensions-popover-list">
             {toolbarVisibility.movies && <button className="extension-shortcut" type="button" aria-label="Open Movies and Shows"
@@ -1595,7 +1630,7 @@ function ProxyBrowser() {
             </button>}
             {toolbarVisibility.diagnostics && <button className="extension-shortcut" type="button"
               aria-label="Open proxy diagnostics" data-testid="button-diagnostics"
-              onClick={() => { setMoviesPageOpen(false); setExtensionsPopupOpen(false); setDrawer('diagnostics'); }}>
+              onClick={() => { setMoviesPageOpen(false); setMoreOptionsOpen(false); setDrawer('diagnostics'); }}>
               <span className={`extension-shortcut-icon diagnostics-shortcut-icon${proxyDiagnostics.length ? ' has-diagnostics' : ''}`}>
                 <Activity size={16} />
                 {proxyDiagnostics.length > 0 && <span className="diagnostics-badge">{proxyDiagnostics.length > 9 ? '9+' : proxyDiagnostics.length}</span>}
@@ -1603,6 +1638,18 @@ function ProxyBrowser() {
               <span className="extension-shortcut-copy"><strong>Proxy diagnostics</strong><small>{proxyDiagnostics.length ? `${proxyDiagnostics.length} recent request issues` : 'Recent request errors'}</small></span>
               <ChevronRight size={15} />
             </button>}
+            {!toolbarVisibility.movies && !toolbarVisibility.diagnostics && <p className="extension-popover-empty">No extra options are enabled.</p>}
+          </div>
+        </section>
+      )}
+
+      {extensionsPopupOpen && (
+        <section className="extensions-popover" ref={extensionsPopupRef} role="dialog" aria-label="Installed extensions" data-testid="panel-extensions-popover">
+          <div className="extensions-popover-header">
+            <strong>Extensions</strong>
+            <button className="chrome-icon" type="button" aria-label="Close Extensions" onClick={() => setExtensionsPopupOpen(false)}><X size={15} /></button>
+          </div>
+          <div className="extensions-popover-list">
             {installedExtensions.map((id) => {
               const extension = EXTENSION_CATALOG.find((candidate) => candidate.id === id);
               if (!extension) return null;
@@ -1736,7 +1783,16 @@ function ProxyBrowser() {
               <h3>Toolbar and menu buttons</h3>
               <label className="setting-toggle-row">
                 <span className="setting-toggle-copy"><strong>More options</strong><small>Show the V menu in the toolbar.</small></span>
-                <input type="checkbox" role="switch" aria-label="Show More options button" checked={toolbarVisibility.extensions}
+                <input type="checkbox" role="switch" aria-label="Show More options button" checked={toolbarVisibility.moreOptions}
+                  data-testid="input-toolbar-more-options" onChange={(event) => {
+                    const visible = event.target.checked;
+                    setToolbarVisibility((previous) => ({ ...previous, moreOptions: visible }));
+                    if (!visible) setMoreOptionsOpen(false);
+                  }} />
+              </label>
+              <label className="setting-toggle-row">
+                <span className="setting-toggle-copy"><strong>Extensions</strong><small>Show the puzzle button in the toolbar.</small></span>
+                <input type="checkbox" role="switch" aria-label="Show Extensions button" checked={toolbarVisibility.extensions}
                   data-testid="input-toolbar-extensions" onChange={(event) => {
                     const visible = event.target.checked;
                     setToolbarVisibility((previous) => ({ ...previous, extensions: visible }));

@@ -67,6 +67,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .chrome-icon:hover:not(:disabled) { color:rgba(255,255,255,.94); background:rgba(255,255,255,.09); }
 .chrome-icon:disabled { opacity:.24; cursor:default; }
 .chrome-icon svg { width:15px; height:15px; stroke:currentColor; }
+.chrome-icon .chrome-extension-glyph { width:18px; height:18px; }
 .more-options-trigger svg { width:16px; height:16px; }
 .chrome-icon.is-active { color:var(--accent-color); background:color-mix(in srgb,var(--accent-color) 10%,transparent); }
 .add-tab { margin-right:3px; }
