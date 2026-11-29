@@ -14,7 +14,7 @@ export const EXTENSION_CATALOG = [
     id: 'discord-mini-panel',
     name: 'Discord Mini Panel',
     category: 'Communication',
-    description: 'A compact launcher for opening Discord in a proxy tab.',
+    description: 'A Discord launcher; public server widgets do not provide authenticated chat.',
   },
 ] as const;
 

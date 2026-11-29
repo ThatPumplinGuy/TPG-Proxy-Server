@@ -1735,9 +1735,22 @@ function ProxyBrowser() {
             <div className="mini-panel-title"><MessageCircle size={16} /><strong>Discord</strong></div>
             <button className="chrome-icon" type="button" title="Close Discord panel" aria-label="Close Discord panel" onClick={() => setDiscordMiniPanelOpen(false)}><X size={15} /></button>
           </div>
-          <p>Discord does not provide a full-featured mini-player embed here. Open it in a regular proxy tab to use the site.</p>
+          <p>
+            Discord&apos;s server widget is a public server preview, not a signed-in chat client.
+            Activities run inside Discord rather than embedding Discord in another site, so this panel
+            cannot show your DMs or authenticated chats.
+          </p>
+          <div className="discord-doc-links">
+            <a href="https://docs.discord.com/developers/resources/guild.md#guild-widget-object" target="_blank" rel="noopener noreferrer">
+              Server widget details
+            </a>
+            <a href="https://docs.discord.com/developers/activities/overview.md" target="_blank" rel="noopener noreferrer">
+              How Discord Activities work
+            </a>
+          </div>
+          <p className="discord-tab-note">Discord opens in a new proxy tab; this page stays open.</p>
           <button className="discord-open-button" type="button" data-testid="button-discord-open-tab" onClick={launchDiscord}>
-            Open Discord in a tab <ArrowUpRight size={14} />
+            Open Discord in a new tab <ArrowUpRight size={14} />
           </button>
         </aside>
       )}

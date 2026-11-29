@@ -237,6 +237,10 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .mini-panel-title { display:flex; align-items:center; gap:8px; }
 .mini-panel-title svg { color:#8798ff; }
 .discord-mini-panel p { margin:13px; color:#9ca6b3; font-size:11px; line-height:1.55; }
+.discord-doc-links { display:flex; flex-direction:column; gap:7px; margin:0 13px; }
+.discord-doc-links a { color:#aeb8ff; font-size:10px; text-decoration:none; }
+.discord-doc-links a:hover { text-decoration:underline; }
+.discord-mini-panel .discord-tab-note { margin:10px 13px; color:#7f8997; font-size:10px; }
 .discord-open-button { display:flex; width:calc(100% - 26px); min-height:35px; align-items:center; justify-content:center; gap:7px; margin:0 13px 13px; border:1px solid rgba(135,152,255,.22); border-radius:7px; background:rgba(135,152,255,.08); color:#c3cbff; cursor:pointer; font-size:11px; }
 .discord-open-button:hover { background:rgba(135,152,255,.14); }
 .visually-hidden { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
