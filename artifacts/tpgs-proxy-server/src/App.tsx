@@ -53,6 +53,7 @@ import {
   saveAdBlockEnabled,
   shouldBlockAdRequest,
 } from '@/lib/ad-blocking';
+import { isAuthFlowUrl, isGoogleAuthHost } from '@/lib/proxy-auth';
 import { useBookmarkCloudSync } from '@/lib/browser-data-sync';
 
 type BookmarkEntry = {
@@ -144,33 +145,6 @@ function resolveProxyNavigationUrl(value: unknown, base: string): string | null 
     return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
   } catch {
     return null;
-  }
-}
-
-function isAuthFlowUrl(value: string, base: string): boolean {
-  try {
-    const url = new URL(value, base);
-    const host = url.hostname.toLowerCase();
-    const authHosts = [
-      'google.com',
-      'microsoftonline.com',
-      'live.com',
-      'discord.com',
-      'spotify.com',
-      'proton.me',
-      'protonmail.com',
-      'openai.com',
-      'fandom.com',
-    ];
-    const knownAuthHost = authHosts.some((domain) => host === domain || host.endsWith(`.${domain}`));
-    const oauthParameters = url.searchParams.has('client_id')
-      && (url.searchParams.has('redirect_uri') || url.searchParams.has('response_type'));
-    const authPath = /(?:oauth|authoriz|sign[-_]?in|log[-_]?in|sso)/i.test(url.pathname);
-    const microsoftSessionCheck = host === 'login.live.com'
-      && /^\/(?:me\.htm|ppsecure\/post\.srf)$/i.test(url.pathname);
-    return oauthParameters || microsoftSessionCheck || (knownAuthHost && authPath);
-  } catch {
-    return false;
   }
 }
 
@@ -307,12 +281,12 @@ function createGoogleSignInLayoutPlugin(
       this.tap(layoutFrame.hooks.init.post, (context) => {
         const pageWindow = (context as { window: Window }).window;
         const pageDocument = pageWindow.document;
-        if (getPageHost() !== 'accounts.google.com') return;
+        if (!isGoogleAuthHost(getPageHost())) return;
 
         let fixed = false;
         let observer: MutationObserver | null = null;
         const fixFieldLayout = (): boolean => {
-          if (fixed || getPageHost() !== 'accounts.google.com') return fixed;
+          if (fixed || !isGoogleAuthHost(getPageHost())) return fixed;
           const input = pageDocument.querySelector<HTMLInputElement>(
             '#identifierId, input[name="identifier"], input[autocomplete="username"]',
           );
@@ -544,8 +518,10 @@ function createProxyDiagnosticsPlugin(
           code: `HTTP ${status}`,
           destination: displayRequestDestination(destination),
           message: status === 401
-            ? 'This resource was rejected as unauthenticated. The main page may still work without signing in.'
-            : `The upstream site returned HTTP ${status}.`,
+            ? 'This resource returned 401. Some background requests require a session; this alone does not mean sign-in failed.'
+            : status === 500
+              ? 'This request returned 500. Compare the same page directly to tell whether the site or proxy transport is failing.'
+              : `This resource returned HTTP ${status}.`,
         });
       });
     }

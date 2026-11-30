@@ -13,6 +13,25 @@ import {
   parseEncryptedVaultExport,
 } from "./password-vault.ts";
 import { expectedAccountMatches } from "../../../api-server/src/lib/account-data-security.ts";
+import { isAuthFlowUrl, isGoogleAuthHost } from "./proxy-auth.ts";
+
+test("provider login entry points retain native popup behavior", () => {
+  for (const url of [
+    "https://login.live.com/",
+    "https://login.microsoftonline.com/",
+    "https://auth.google.com/",
+    "https://accounts.google.com/",
+  ]) {
+    assert.equal(isAuthFlowUrl(url, "https://example.com/"), true, url);
+  }
+  assert.equal(
+    isAuthFlowUrl("https://www.google.com/search?q=login", "https://example.com/"),
+    false,
+  );
+  assert.equal(isGoogleAuthHost("auth.google.com"), true);
+  assert.equal(isGoogleAuthHost("https://accounts.google.com/"), true);
+  assert.equal(isGoogleAuthHost("https://www.google.com/"), false);
+});
 
 test("bookmark merging keeps both device lists and merges matching folders", () => {
   const local = [{
