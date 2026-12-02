@@ -1,0 +1,6 @@
+[build]
+  command = "PORT=3000 BASE_PATH=/ pnpm --filter @workspace/tpgs-proxy-server run build && cp artifacts/tpgs-proxy-server/dist/public/index.html artifacts/tpgs-proxy-server/dist/public/404.html"
+  publish = "artifacts/tpgs-proxy-server/dist/public"
+
+[build.environment]
+  NODE_VERSION = "24"
