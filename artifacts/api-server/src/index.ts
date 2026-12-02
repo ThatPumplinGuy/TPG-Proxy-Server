@@ -1,7 +1,8 @@
 import app from "./app";
 import { createServer } from "node:http";
 import { logger } from "./lib/logger";
-import { routeProxyUpgrade, startProxyRuntime } from "./lib/proxy-runtime";
+import { startProxyRuntime } from "./lib/proxy-runtime";
+import { routeProtectedProxyUpgrade } from "./lib/wisp-protection";
 
 const rawPort = process.env["PORT"];
 
@@ -20,7 +21,7 @@ if (Number.isNaN(port) || port <= 0) {
 const server = createServer(app);
 
 server.on("upgrade", (req, socket, head) => {
-  if (!routeProxyUpgrade(req, socket, head)) socket.destroy();
+  if (!routeProtectedProxyUpgrade(req, socket, head)) socket.destroy();
 });
 
 server.listen(port, () => {

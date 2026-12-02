@@ -52,7 +52,7 @@ export const requestUploadUrlResponseMetadataSizeMax = 500000;
 
 
 export const RequestUploadUrlResponse = zod.object({
-  "uploadURL": zod.string().url(),
+  "uploadURL": zod.string(),
   "objectPath": zod.string().min(1),
   "metadata": zod.object({
   "name": zod.string().min(1).max(requestUploadUrlResponseMetadataNameMax),
@@ -85,7 +85,7 @@ export const requestHostedImageUploadUrlResponseMetadataSizeMax = 10000000;
 
 
 export const RequestHostedImageUploadUrlResponse = zod.object({
-  "uploadURL": zod.string().url(),
+  "uploadURL": zod.string(),
   "objectPath": zod.string().min(1),
   "metadata": zod.object({
   "name": zod.string().min(1).max(requestHostedImageUploadUrlResponseMetadataNameMax),

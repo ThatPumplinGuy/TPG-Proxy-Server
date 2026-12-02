@@ -55,7 +55,6 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { pipeline } from "node:stream/promises";
 import { ensureSocialProfile } from "../lib/social-profile";
 import { getPrivateObjectFile, isOwnedAvatarUpload } from "../lib/object-storage";
 
@@ -955,19 +954,18 @@ router.get("/social/users/:userId/avatar", async (req, res) => {
     res.status(404).json({ error: "Profile photo not found." });
     return;
   }
-  const [metadata] = await file.getMetadata();
   if (
     !["image/png", "image/jpeg", "image/webp"].includes(
-      String(metadata.contentType),
+      file.contentType,
     )
   ) {
     res.status(404).json({ error: "Profile photo not found." });
     return;
   }
-  res.setHeader("Content-Type", String(metadata.contentType));
+  res.setHeader("Content-Type", file.contentType);
   res.setHeader("Cache-Control", "private, max-age=60");
-  if (metadata.size) res.setHeader("Content-Length", String(metadata.size));
-  await pipeline(file.createReadStream(), res);
+  res.setHeader("Content-Length", String(file.size));
+  res.end(file.data);
 });
 
 export default router;

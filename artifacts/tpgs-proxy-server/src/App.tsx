@@ -534,7 +534,11 @@ const clerkPubKey = publishableKeyFromHost(
   window.location.hostname,
   import.meta.env.VITE_CLERK_PUBLISHABLE_KEY,
 );
-const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
+const clerkProxyUrl =
+  import.meta.env.VITE_CLERK_PROXY_URL ||
+  (import.meta.env.VITE_USE_SAME_ORIGIN_CLERK_PROXY === "true"
+    ? new URL("/api/__clerk", window.location.origin).toString()
+    : undefined);
 
 type ClerkUser = NonNullable<ReturnType<typeof useUser>['user']>;
 type BrowserAuthState = {

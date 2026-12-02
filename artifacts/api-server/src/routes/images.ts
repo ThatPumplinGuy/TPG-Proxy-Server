@@ -11,14 +11,17 @@ import {
 } from "@workspace/api-zod";
 import { db, hostedImagesTable } from "@workspace/db";
 import { eq, desc } from "drizzle-orm";
-import { Router, type IRouter } from "express";
+import express, { Router, type IRouter } from "express";
 import {
   createHostedImageUpload,
   getPrivateObjectFile,
+  isNetlifyBlobStorageEnabled,
   isOwnedHostedImageUpload,
   removePrivateObject,
+  savePrivateObject,
 } from "../lib/object-storage";
 import { ensureSocialProfile } from "../lib/social-profile";
+import { hasImageSignature, isSameOriginRequest } from "../lib/upload-validation";
 
 const router: IRouter = Router();
 const allowedImageTypes = new Set([
@@ -28,6 +31,8 @@ const allowedImageTypes = new Set([
   "image/gif",
 ]);
 const maxImageBytes = 10_000_000;
+const uploadIdPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type HostedImageRow = typeof hostedImagesTable.$inferSelect;
 
@@ -59,26 +64,6 @@ function generatedSlug(filename: string): string {
   return `${base || "image"}-${randomUUID().slice(0, 8)}`;
 }
 
-function hasImageSignature(
-  contentType: string,
-  bytes: Buffer,
-): boolean {
-  if (contentType === "image/png") {
-    return bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-  }
-  if (contentType === "image/jpeg") {
-    return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-  }
-  if (contentType === "image/webp") {
-    return bytes.length >= 12 && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP";
-  }
-  if (contentType === "image/gif") {
-    const signature = bytes.toString("ascii", 0, 6);
-    return signature === "GIF87a" || signature === "GIF89a";
-  }
-  return false;
-}
-
 function isUniqueViolation(error: unknown): boolean {
   return (
     typeof error === "object" &&
@@ -87,6 +72,60 @@ function isUniqueViolation(error: unknown): boolean {
     error.code === "23505"
   );
 }
+
+router.put(
+  "/image-host/uploads/:uploadUserId/images/:uploadId",
+  (req, res, next) => {
+    if (!isNetlifyBlobStorageEnabled()) {
+      res.status(404).end();
+      return;
+    }
+    if (!isSameOriginRequest(req)) {
+      res.status(403).json({ error: "Uploads must come from this site." });
+      return;
+    }
+    const { userId } = getAuth(req);
+    if (!userId) {
+      res.status(401).json({ error: "Sign in is required." });
+      return;
+    }
+    if (
+      req.params.uploadUserId !== userId ||
+      !uploadIdPattern.test(req.params.uploadId)
+    ) {
+      res.status(400).json({ error: "Invalid or unsupported image upload." });
+      return;
+    }
+    next();
+  },
+  express.raw({ type: [...allowedImageTypes], limit: maxImageBytes }),
+  async (req, res): Promise<void> => {
+    const contentType = (req.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    const body = Buffer.isBuffer(req.body) ? req.body : null;
+    if (
+      !allowedImageTypes.has(contentType) ||
+      !body?.length ||
+      body.length > maxImageBytes ||
+      !hasImageSignature(contentType, body)
+    ) {
+      res.status(400).json({ error: "Invalid or unsupported image upload." });
+      return;
+    }
+
+    const objectPath =
+      `/objects/uploads/${req.params.uploadUserId}/images/${req.params.uploadId}`;
+    try {
+      await savePrivateObject(objectPath, body, contentType);
+    } catch (error) {
+      if (error instanceof Error && error.name === "ObjectAlreadyExistsError") {
+        res.status(409).json({ error: "This upload URL has already been used." });
+        return;
+      }
+      throw error;
+    }
+    res.status(204).end();
+  },
+);
 
 router.post("/image-host/uploads/request-url", async (req, res): Promise<void> => {
   const { userId } = getAuth(req);
@@ -159,10 +198,9 @@ router.post("/image-host", async (req, res): Promise<void> => {
 
   const profile = await ensureSocialProfile(userId);
   const file = await getPrivateObjectFile(objectPath);
-  const [metadata] = await file.getMetadata();
   if (
-    Number(metadata.size) !== size ||
-    metadata.contentType !== contentType
+    file.size !== size ||
+    file.contentType !== contentType
   ) {
     try {
       await removePrivateObject(objectPath);
@@ -175,8 +213,7 @@ router.post("/image-host", async (req, res): Promise<void> => {
     return;
   }
 
-  const [header] = await file.download({ start: 0, end: 15 });
-  if (!hasImageSignature(contentType, header)) {
+  if (!hasImageSignature(contentType, file.data.subarray(0, 16))) {
     try {
       await removePrivateObject(objectPath);
     } catch (error) {
@@ -290,10 +327,9 @@ router.get("/images/:slug", async (req, res): Promise<void> => {
     }
     throw error;
   }
-  const [metadata] = await file.getMetadata();
   if (
-    Number(metadata.size) !== image.size ||
-    metadata.contentType !== image.contentType
+    file.size !== image.size ||
+    file.contentType !== image.contentType
   ) {
     res.status(404).json({ error: "Image not found." });
     return;
@@ -305,14 +341,7 @@ router.get("/images/:slug", async (req, res): Promise<void> => {
     "Cache-Control": "public, max-age=86400, immutable",
     "X-Content-Type-Options": "nosniff",
   });
-  file.createReadStream().on("error", (error) => {
-    req.log.error({ err: error, imageId: image.id }, "Could not stream a hosted image.");
-    if (!res.headersSent) {
-      res.status(404).end();
-      return;
-    }
-    res.destroy(error);
-  }).pipe(res);
+  res.end(file.data);
 });
 
 export default router;

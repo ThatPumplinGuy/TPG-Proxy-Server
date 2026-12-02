@@ -1,4 +1,4 @@
-import { Router, type IRouter } from "express";
+import express, { Router, type IRouter } from "express";
 import { getAuth } from "@clerk/express";
 import {
   RequestUploadUrlBody,
@@ -13,14 +13,72 @@ import { socialProfilesTable } from "@workspace/db/schema";
 import {
   createAvatarUpload,
   getPrivateObjectFile,
+  isNetlifyBlobStorageEnabled,
   isOwnedAvatarUpload,
   removePrivateObject,
+  savePrivateObject,
 } from "../lib/object-storage";
 import { ensureSocialProfile } from "../lib/social-profile";
+import { hasImageSignature, isSameOriginRequest } from "../lib/upload-validation";
 
 const router: IRouter = Router();
 const allowedTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
 const maxAvatarBytes = 500_000;
+const uploadIdPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+router.put(
+  "/storage/uploads/:uploadUserId/:uploadId",
+  (req, res, next) => {
+    if (!isNetlifyBlobStorageEnabled()) {
+      res.status(404).end();
+      return;
+    }
+    if (!isSameOriginRequest(req)) {
+      res.status(403).json({ error: "Uploads must come from this site." });
+      return;
+    }
+    const { userId } = getAuth(req);
+    if (!userId) {
+      res.status(401).json({ error: "Sign in is required." });
+      return;
+    }
+    if (
+      req.params.uploadUserId !== userId ||
+      !uploadIdPattern.test(req.params.uploadId)
+    ) {
+      res.status(400).json({ error: "Invalid avatar upload." });
+      return;
+    }
+    next();
+  },
+  express.raw({ type: [...allowedTypes], limit: maxAvatarBytes }),
+  async (req, res): Promise<void> => {
+    const contentType = (req.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    const body = Buffer.isBuffer(req.body) ? req.body : null;
+    if (
+      !allowedTypes.has(contentType) ||
+      !body?.length ||
+      body.length > maxAvatarBytes ||
+      !hasImageSignature(contentType, body)
+    ) {
+      res.status(400).json({ error: "Invalid avatar upload." });
+      return;
+    }
+
+    const objectPath = `/objects/uploads/${req.params.uploadUserId}/${req.params.uploadId}`;
+    try {
+      await savePrivateObject(objectPath, body, contentType);
+    } catch (error) {
+      if (error instanceof Error && error.name === "ObjectAlreadyExistsError") {
+        res.status(409).json({ error: "This upload URL has already been used." });
+        return;
+      }
+      throw error;
+    }
+    res.status(204).end();
+  },
+);
 
 router.post("/storage/uploads/request-url", async (req, res) => {
   const { userId } = getAuth(req);
@@ -69,10 +127,10 @@ router.put("/social/me/avatar", async (req, res) => {
 
   const profile = await ensureSocialProfile(clerkUserId);
   const file = await getPrivateObjectFile(parsed.data.objectPath);
-  const [metadata] = await file.getMetadata();
   if (
-    Number(metadata.size) > maxAvatarBytes ||
-    metadata.contentType !== parsed.data.contentType
+    file.size > maxAvatarBytes ||
+    file.contentType !== parsed.data.contentType ||
+    !hasImageSignature(file.contentType, file.data)
   ) {
     res.status(400).json({ error: "Uploaded image does not match the requested file details." });
     return;

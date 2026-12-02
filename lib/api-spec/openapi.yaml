@@ -950,7 +950,6 @@ components:
       properties:
         uploadURL:
           type: string
-          format: uri
         objectPath:
           type: string
           minLength: 1
@@ -977,7 +976,6 @@ components:
       properties:
         uploadURL:
           type: string
-          format: uri
         objectPath:
           type: string
           minLength: 1
