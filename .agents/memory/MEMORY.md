@@ -3,3 +3,4 @@
 - [Scramjet double-rewrite handling](scramjet-double-rewrite-handling.md) — Unwrap only a current frame's exact proxy prefix before reprocessing an already-proxied fetch URL.
 - [Portable chat data](portable-chat-data.md) — Keep profiles, friendships, group membership, and messages in server-side PostgreSQL that can follow project moves.
 - [Discord embeds](discord-embeds.md) — Public server widgets are not authenticated Discord clients; Activities are embedded inside Discord.
+- [Public proxy access](public-proxy-access.md) — Keep public use protected with server-side limits, origin controls, and abuse monitoring before publishing.
