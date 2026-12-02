@@ -6,9 +6,11 @@ on:
       - main
     paths:
       - ".github/workflows/publish-pages.yml"
-      - "pages-setup/**"
-      - "artifacts/tpgs-proxy-server/public/logo.png"
-      - "artifacts/tpgs-proxy-server/public/favicon.png"
+      - "artifacts/tpgs-proxy-server/**"
+      - "lib/api-client-react/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
   workflow_dispatch:
 
 permissions:
@@ -30,17 +32,36 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Set up pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.26.1 --activate
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
       - name: Configure Pages
         uses: actions/configure-pages@v5
         with:
           enablement: true
 
-      - name: Assemble temporary site
+      - name: Build the browser interface
+        run: pnpm --filter @workspace/tpgs-proxy-server run build
+        env:
+          PORT: "3000"
+          BASE_PATH: /TPG-Proxy-Server/
+          VITE_API_BASE_URL: https://TPG-Proxy-Server.replit.app
+
+      - name: Prepare Pages artifact
         run: |
           mkdir -p _site
-          cp pages-setup/index.html _site/index.html
-          cp artifacts/tpgs-proxy-server/public/logo.png _site/logo.png
-          cp artifacts/tpgs-proxy-server/public/favicon.png _site/favicon.png
+          cp -R artifacts/tpgs-proxy-server/dist/public/. _site/
+          cp _site/index.html _site/404.html
           touch _site/.nojekyll
 
       - name: Upload Pages artifact

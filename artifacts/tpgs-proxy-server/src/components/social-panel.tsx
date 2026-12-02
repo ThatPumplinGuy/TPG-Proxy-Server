@@ -13,13 +13,13 @@ import {
   useUpdateMySocialProfile, useUploadMyAvatar,
 } from '@workspace/api-client-react';
 import type { PublicSocialProfile } from '@workspace/api-client-react';
-import { useClerk } from '@clerk/react';
 import { ImageHostPanel } from './image-host';
 
 type Props = {
   onClose: () => void;
   signedIn: boolean;
   onNavigate: (path: string) => void;
+  onSignOut: () => Promise<void>;
   notificationTarget?: { conversationId: string; kind: 'direct' | 'group'; revision: number };
 };
 type Section = 'people' | 'requests' | 'chats' | 'images' | 'profile';
@@ -35,9 +35,8 @@ function stamp(value?: string | null) {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
-export function SocialPanel({ onClose, signedIn, onNavigate, notificationTarget }: Props) {
+export function SocialPanel({ onClose, signedIn, onNavigate, onSignOut, notificationTarget }: Props) {
   const client = useQueryClient();
-  const { signOut } = useClerk();
   const profile = useGetMySocialProfile({ query: { queryKey: getGetMySocialProfileQueryKey(), enabled: signedIn, retry: false } });
   const friends = useListFriends({ query: { queryKey: getListFriendsQueryKey(), enabled: signedIn, refetchOnMount: 'always' } });
   const incoming = useListFriendRequests({ direction: 'incoming' }, { query: { queryKey: getListFriendRequestsQueryKey({ direction: 'incoming' }), enabled: signedIn, refetchOnMount: 'always' } });
@@ -291,7 +290,7 @@ export function SocialPanel({ onClose, signedIn, onNavigate, notificationTarget 
               <div className="social-user">
                 <Avatar person={currentProfile} />
                 <div className="social-name"><strong>{currentProfile?.displayName || 'Your profile'}</strong><span>@{currentProfile?.username}</span></div>
-                <button className="social-logout" type="button" onClick={() => void signOut({ redirectUrl: window.location.origin + import.meta.env.BASE_URL })} title="Sign out" aria-label="Sign out"><LogOut size={13} /></button>
+                <button className="social-logout" type="button" onClick={() => void onSignOut()} title="Sign out" aria-label="Sign out"><LogOut size={13} /></button>
               </div>
               <nav className="social-tabs" aria-label="Social sections">
                 {(['people', 'requests', 'chats', 'images', 'profile'] as Section[]).map((item) => <button key={item} className={`social-tab${section === item ? ' active' : ''}`} type="button" data-testid={`tab-social-${item}`} onClick={() => { setSection(item); setActiveChat(null); setCreatingGroup(false); setMutationError(''); setSuccessMessage(''); }}>{item === 'people' ? 'Find people' : item === 'requests' ? `Requests${(incoming.data?.length || 0) ? ` · ${incoming.data?.length}` : ''}` : item === 'chats' ? 'Messages' : item === 'images' ? 'Images' : 'Profile'}</button>)}
@@ -382,7 +381,7 @@ export function SocialPanel({ onClose, signedIn, onNavigate, notificationTarget 
                     {currentProfile?.avatarUrl && <button type="button" disabled={deleteAvatar.isPending} onClick={() => void run(async () => { await deleteAvatar.mutateAsync(); await client.invalidateQueries({ queryKey: getGetMySocialProfileQueryKey() }); }, 'Profile photo removed.')}><Trash2 size={13} /> Remove photo</button>}</div>
                   <p className="avatar-note">PNG, JPEG, or WebP · up to 500 KB. Your photo appears on your profile and in conversations.</p>
                 </div>
-                <button className="panel-link" style={{ marginTop: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }} type="button" onClick={() => void signOut({ redirectUrl: window.location.origin + import.meta.env.BASE_URL })}>Sign out <LogOut size={14} /></button>
+                <button className="panel-link" style={{ marginTop: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }} type="button" onClick={() => void onSignOut()}>Sign out <LogOut size={14} /></button>
               </>}
             </>
           )}

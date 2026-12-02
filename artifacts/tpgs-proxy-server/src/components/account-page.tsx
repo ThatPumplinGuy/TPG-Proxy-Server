@@ -1,9 +1,9 @@
 import { ArrowLeft } from 'lucide-react';
 import { SignIn, SignUp } from '@clerk/react';
 
-type Props = { mode: 'sign-in' | 'sign-up'; onNavigate: (path: string) => void };
+type Props = { mode: 'sign-in' | 'sign-up'; onNavigate: (path: string) => void; authEnabled: boolean };
 
-export function AccountPage({ mode, onNavigate }: Props) {
+export function AccountPage({ mode, onNavigate, authEnabled }: Props) {
   const signup = mode === 'sign-up';
   const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
 
@@ -22,7 +22,12 @@ export function AccountPage({ mode, onNavigate }: Props) {
         <div className="auth-card">
           <button className="auth-back" type="button" onClick={() => onNavigate('/')}><ArrowLeft size={14} /> Back to the browser</button>
           <div className="clerk-auth-mount">
-            {signup ? (
+            {!authEnabled ? (
+              <div className="auth-disabled" role="status">
+                <strong>Account sign-in is offline in this Pages build.</strong>
+                <p>Browser settings and bookmarks still work on this device. Account sync and social features need the Replit service.</p>
+              </div>
+            ) : signup ? (
               <SignUp
                 routing="path"
                 path={`${basePath}/sign-up`}

@@ -360,6 +360,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .auth-main { display:grid;place-items:center;padding:35px 24px;background:#10151a; }
 .auth-card { width:min(100%,440px); }
 .clerk-auth-mount { width:100%; }
+.auth-disabled { padding:18px;border:1px solid rgba(127,255,192,.16);border-radius:14px;background:rgba(0,245,138,.04);color:#b6c4bb;font-size:13px;line-height:1.6; }
+.auth-disabled strong { display:block;margin-bottom:8px;color:#e9f4ed;font-size:14px; }
+.auth-disabled p { margin:0; }
 .cl-formFieldInput::placeholder { color:#87938b !important;opacity:1; }
 .cl-formFieldInput:focus { border-color:#00f58a !important;box-shadow:0 0 0 2px rgba(0,245,138,.12) !important; }
 .cl-formButtonPrimary:hover { background:#37ffab !important; }

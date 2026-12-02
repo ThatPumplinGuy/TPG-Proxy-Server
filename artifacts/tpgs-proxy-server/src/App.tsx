@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import {
   Activity,
   ArrowLeft,
@@ -536,14 +536,22 @@ const clerkPubKey = publishableKeyFromHost(
 );
 const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
 
+type ClerkUser = NonNullable<ReturnType<typeof useUser>['user']>;
+type BrowserAuthState = {
+  isSignedIn: boolean;
+  user: ClerkUser | null;
+  signOut: () => Promise<void>;
+};
+const BrowserAuthContext = createContext<BrowserAuthState>({
+  isSignedIn: false,
+  user: null,
+  signOut: async () => {},
+});
+
 function stripBase(path: string): string {
   return basePath && path.startsWith(basePath)
     ? path.slice(basePath.length) || '/'
     : path;
-}
-
-if (!clerkPubKey) {
-  throw new Error('Missing VITE_CLERK_PUBLISHABLE_KEY.');
 }
 
 const clerkAppearance = {
@@ -785,7 +793,7 @@ function ChromeExtensionsGlyph() {
 }
 
 function ProxyBrowser() {
-  const { isSignedIn, user } = useUser();
+  const { isSignedIn, user, signOut } = useContext(BrowserAuthContext);
   const [, setLocation] = useLocation();
   const healthQuery = useHealthCheck({ query: { queryKey: getHealthCheckQueryKey(), refetchInterval: 5000 } });
   const proxyQuery = useGetProxyStatus({
@@ -1927,7 +1935,7 @@ function ProxyBrowser() {
           {spotifyMiniPlayerOpen && spotifyLinkError && <p className="spotify-link-error" role="alert" data-testid="text-spotify-link-error">{spotifyLinkError}</p>}
         </aside>
       )}
-      {socialOpen && <SocialPanel signedIn={signedIn} onClose={() => setSocialOpen(false)} onNavigate={(path) => { setSocialOpen(false); setLocation(path); }} notificationTarget={notificationTarget ?? undefined} />}
+      {socialOpen && <SocialPanel signedIn={signedIn} onClose={() => setSocialOpen(false)} onNavigate={(path) => { setSocialOpen(false); setLocation(path); }} onSignOut={signOut} notificationTarget={notificationTarget ?? undefined} />}
       {folderDialog && (
         <div className="folder-dialog-backdrop" role="presentation"
           onMouseDown={(event) => { if (event.target === event.currentTarget) closeFolderDialog(); }}
@@ -2021,6 +2029,42 @@ function ClerkQueryClientCacheInvalidator() {
   return null;
 }
 
+function ClerkAuthBridge({ children }: { children: ReactNode }) {
+  const { isSignedIn, user } = useUser();
+  const { signOut } = useClerk();
+  const authState = useMemo<BrowserAuthState>(() => ({
+    isSignedIn: Boolean(isSignedIn),
+    user: user ?? null,
+    signOut: () => signOut({ redirectUrl: `${window.location.origin}${import.meta.env.BASE_URL}` }),
+  }), [isSignedIn, signOut, user]);
+
+  return <BrowserAuthContext.Provider value={authState}>{children}</BrowserAuthContext.Provider>;
+}
+
+function AppRoutes({ authEnabled }: { authEnabled: boolean }) {
+  const [, setLocation] = useLocation();
+  return (
+    <QueryClientProvider client={queryClient}>
+      {authEnabled && <ClerkQueryClientCacheInvalidator />}
+      <TooltipProvider>
+        <ErrorBoundary resetKey="/">
+          <Switch>
+            <Route path="/sign-in/*?">
+              <AccountPage mode="sign-in" onNavigate={setLocation} authEnabled={authEnabled} />
+            </Route>
+            <Route path="/sign-up/*?">
+              <AccountPage mode="sign-up" onNavigate={setLocation} authEnabled={authEnabled} />
+            </Route>
+            <Route path="/" component={ProxyBrowser} />
+            <Route component={ProxyBrowser} />
+          </Switch>
+        </ErrorBoundary>
+        <Toaster />
+      </TooltipProvider>
+    </QueryClientProvider>
+  );
+}
+
 function ClerkProviderWithRoutes() {
   const [, setLocation] = useLocation();
   return (
@@ -2047,24 +2091,9 @@ function ClerkProviderWithRoutes() {
       routerPush={(to) => setLocation(stripBase(to))}
       routerReplace={(to) => setLocation(stripBase(to), { replace: true })}
     >
-      <QueryClientProvider client={queryClient}>
-        <ClerkQueryClientCacheInvalidator />
-        <TooltipProvider>
-          <ErrorBoundary resetKey="/">
-            <Switch>
-              <Route path="/sign-in/*?">
-                <AccountPage mode="sign-in" onNavigate={setLocation} />
-              </Route>
-              <Route path="/sign-up/*?">
-                <AccountPage mode="sign-up" onNavigate={setLocation} />
-              </Route>
-              <Route path="/" component={ProxyBrowser} />
-              <Route component={ProxyBrowser} />
-            </Switch>
-          </ErrorBoundary>
-          <Toaster />
-        </TooltipProvider>
-      </QueryClientProvider>
+      <ClerkAuthBridge>
+        <AppRoutes authEnabled />
+      </ClerkAuthBridge>
     </ClerkProvider>
   );
 }
@@ -2072,7 +2101,13 @@ function ClerkProviderWithRoutes() {
 function App() {
   return (
     <WouterRouter base={basePath}>
-      <ClerkProviderWithRoutes />
+      {clerkPubKey
+        ? <ClerkProviderWithRoutes />
+        : (
+          <BrowserAuthContext.Provider value={{ isSignedIn: false, user: null, signOut: async () => {} }}>
+            <AppRoutes authEnabled={false} />
+          </BrowserAuthContext.Provider>
+        )}
     </WouterRouter>
   );
 }
