@@ -14,6 +14,7 @@
     "@clerk/shared": "^4.39.1",
     "@google-cloud/storage": "^8.3.0",
     "@mercuryworkshop/proxy-bootstrap": "^0.0.5",
+    "@netlify/blobs": "^11.1.12",
     "@workspace/api-zod": "workspace:*",
     "@workspace/db": "workspace:*",
     "cookie-parser": "^1.4.7",

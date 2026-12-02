@@ -1,22 +1,29 @@
 import { randomUUID } from "node:crypto";
 import { Storage, type File } from "@google-cloud/storage";
+import { getStore } from "@netlify/blobs";
 
 const SIDECAR = "http://127.0.0.1:1106";
+const NETLIFY_STORE_NAME = "tpg-proxy-private-objects";
 
-export const objectStorageClient = new Storage({
-  credentials: {
-    audience: "replit",
-    subject_token_type: "access_token",
-    token_url: `${SIDECAR}/token`,
-    type: "external_account",
-    credential_source: {
-      url: `${SIDECAR}/credential`,
-      format: { type: "json", subject_token_field_name: "access_token" },
-    },
-    universe_domain: "googleapis.com",
-  },
-  projectId: "",
-});
+export type PrivateObjectFile = {
+  data: Buffer;
+  size: number;
+  contentType: string;
+};
+
+let replitStorage: Storage | undefined;
+
+function usesNetlifyBlobs(): boolean {
+  return process.env.OBJECT_STORAGE_PROVIDER === "netlify-blobs";
+}
+
+export function isNetlifyBlobStorageEnabled(): boolean {
+  return usesNetlifyBlobs();
+}
+
+function netlifyStore() {
+  return getStore(NETLIFY_STORE_NAME);
+}
 
 function privateObjectDir(): string {
   const dir = process.env.PRIVATE_OBJECT_DIR?.trim();
@@ -30,6 +37,32 @@ function parseObjectPath(path: string): { bucketName: string; objectName: string
     throw new Error("Invalid private object path.");
   }
   return { bucketName: parts[0], objectName: parts.slice(1).join("/") };
+}
+
+function netlifyObjectKey(objectPath: string): string {
+  if (!objectPath.startsWith("/objects/uploads/")) {
+    throw new Error("Invalid private object path.");
+  }
+  return objectPath.slice("/objects/".length);
+}
+
+function replitStorageClient(): Storage {
+  if (replitStorage) return replitStorage;
+  replitStorage = new Storage({
+    credentials: {
+      audience: "replit",
+      subject_token_type: "access_token",
+      token_url: `${SIDECAR}/token`,
+      type: "external_account",
+      credential_source: {
+        url: `${SIDECAR}/credential`,
+        format: { type: "json", subject_token_field_name: "access_token" },
+      },
+      universe_domain: "googleapis.com",
+    },
+    projectId: "",
+  });
+  return replitStorage;
 }
 
 async function signUploadUrl(bucketName: string, objectName: string): Promise<string> {
@@ -65,12 +98,17 @@ export async function createAvatarUpload(
   if (!/^user_[A-Za-z0-9]+$/.test(clerkUserId)) {
     throw new Error("Invalid authenticated user identifier.");
   }
-  const objectName = `uploads/${clerkUserId}/${randomUUID()}`;
+  const uploadId = randomUUID();
+  const objectName = `uploads/${clerkUserId}/${uploadId}`;
+  const objectPath = `/objects/${objectName}`;
+  if (usesNetlifyBlobs()) {
+    return {
+      uploadURL: `/api/storage/uploads/${encodeURIComponent(clerkUserId)}/${uploadId}`,
+      objectPath,
+    };
+  }
   const { bucketName } = parseObjectPath(`${privateObjectDir()}/${objectName}`);
-  return {
-    uploadURL: await signUploadUrl(bucketName, objectName),
-    objectPath: `/objects/${objectName}`,
-  };
+  return { uploadURL: await signUploadUrl(bucketName, objectName), objectPath };
 }
 
 export async function createHostedImageUpload(
@@ -79,12 +117,17 @@ export async function createHostedImageUpload(
   if (!/^user_[A-Za-z0-9]+$/.test(clerkUserId)) {
     throw new Error("Invalid authenticated user identifier.");
   }
-  const objectName = `uploads/${clerkUserId}/images/${randomUUID()}`;
+  const uploadId = randomUUID();
+  const objectName = `uploads/${clerkUserId}/images/${uploadId}`;
+  const objectPath = `/objects/${objectName}`;
+  if (usesNetlifyBlobs()) {
+    return {
+      uploadURL: `/api/image-host/uploads/${encodeURIComponent(clerkUserId)}/images/${uploadId}`,
+      objectPath,
+    };
+  }
   const { bucketName } = parseObjectPath(`${privateObjectDir()}/${objectName}`);
-  return {
-    uploadURL: await signUploadUrl(bucketName, objectName),
-    objectPath: `/objects/${objectName}`,
-  };
+  return { uploadURL: await signUploadUrl(bucketName, objectName), objectPath };
 }
 
 export function isOwnedAvatarUpload(objectPath: string, clerkUserId: string): boolean {
@@ -105,7 +148,56 @@ export function isOwnedHostedImageUpload(
   ).test(objectPath);
 }
 
-export async function getPrivateObjectFile(objectPath: string): Promise<File> {
+function missingObjectError(): Error {
+  const error = new Error("Stored object not found.");
+  error.name = "ObjectNotFoundError";
+  return error;
+}
+
+function objectFile(data: Buffer, contentType: string): PrivateObjectFile {
+  return { data, size: data.byteLength, contentType };
+}
+
+export async function savePrivateObject(
+  objectPath: string,
+  data: Buffer,
+  contentType: string,
+): Promise<void> {
+  if (!usesNetlifyBlobs()) {
+    throw new Error("Direct object uploads are only enabled on Netlify.");
+  }
+  const key = netlifyObjectKey(objectPath);
+  const bytes = new ArrayBuffer(data.byteLength);
+  new Uint8Array(bytes).set(data);
+  const result = await netlifyStore().set(key, bytes, {
+    metadata: { contentType },
+    onlyIfNew: true,
+  });
+  if (!result.modified) {
+    const error = new Error("This upload URL has already been used.");
+    error.name = "ObjectAlreadyExistsError";
+    throw error;
+  }
+}
+
+export async function getPrivateObjectFile(
+  objectPath: string,
+): Promise<PrivateObjectFile> {
+  if (usesNetlifyBlobs()) {
+    const key = netlifyObjectKey(objectPath);
+    const stored = await netlifyStore().getWithMetadata(key, {
+      type: "arrayBuffer",
+    });
+    if (!stored) throw missingObjectError();
+    const data = Buffer.from(stored.data);
+    const metadata = stored.metadata as Record<string, unknown>;
+    const contentType =
+      typeof metadata.contentType === "string"
+        ? metadata.contentType
+        : "application/octet-stream";
+    return objectFile(data, contentType);
+  }
+
   if (!objectPath.startsWith("/objects/uploads/")) {
     throw new Error("Invalid private object path.");
   }
@@ -113,17 +205,35 @@ export async function getPrivateObjectFile(objectPath: string): Promise<File> {
   const { bucketName, objectName: key } = parseObjectPath(
     `${privateObjectDir()}/${objectName}`,
   );
-  const file = objectStorageClient.bucket(bucketName).file(key);
+  const file: File = replitStorageClient().bucket(bucketName).file(key);
   const [exists] = await file.exists();
-  if (!exists) {
-    const error = new Error("Stored object not found.");
-    error.name = "ObjectNotFoundError";
-    throw error;
-  }
-  return file;
+  if (!exists) throw missingObjectError();
+  const [[metadata], [data]] = await Promise.all([
+    file.getMetadata(),
+    file.download(),
+  ]);
+  return objectFile(
+    data,
+    typeof metadata.contentType === "string"
+      ? metadata.contentType
+      : "application/octet-stream",
+  );
 }
 
 export async function removePrivateObject(objectPath: string): Promise<void> {
-  const file = await getPrivateObjectFile(objectPath);
-  await file.delete({ ignoreNotFound: true });
+  if (usesNetlifyBlobs()) {
+    await netlifyStore().delete(netlifyObjectKey(objectPath));
+    return;
+  }
+  if (!objectPath.startsWith("/objects/uploads/")) {
+    throw new Error("Invalid private object path.");
+  }
+  const objectName = objectPath.slice("/objects/".length);
+  const { bucketName, objectName: key } = parseObjectPath(
+    `${privateObjectDir()}/${objectName}`,
+  );
+  await replitStorageClient()
+    .bucket(bucketName)
+    .file(key)
+    .delete({ ignoreNotFound: true });
 }
