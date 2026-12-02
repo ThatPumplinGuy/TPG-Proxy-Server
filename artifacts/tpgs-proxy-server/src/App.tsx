@@ -795,11 +795,21 @@ function ChromeExtensionsGlyph() {
 function ProxyBrowser() {
   const { isSignedIn, user, signOut } = useContext(BrowserAuthContext);
   const [, setLocation] = useLocation();
-  const healthQuery = useHealthCheck({ query: { queryKey: getHealthCheckQueryKey(), refetchInterval: 5000 } });
+  const healthQuery = useHealthCheck({
+    query: {
+      queryKey: getHealthCheckQueryKey(),
+      retry: false,
+      refetchInterval: 5000,
+    },
+  });
   const proxyQuery = useGetProxyStatus({
     query: {
       queryKey: getGetProxyStatusQueryKey(),
-      refetchInterval: (query) => query.state.data?.status === 'ready' || query.state.data?.status === 'error' ? false : 750,
+      enabled: healthQuery.isSuccess,
+      retry: false,
+      refetchInterval: (query) => query.state.error
+        ? 10000
+        : query.state.data?.status === 'ready' || query.state.data?.status === 'error' ? false : 750,
     },
   });
   const signedIn = Boolean(isSignedIn);
