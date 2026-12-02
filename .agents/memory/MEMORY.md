@@ -4,3 +4,4 @@
 - [Portable chat data](portable-chat-data.md) — Keep profiles, friendships, group membership, and messages in server-side PostgreSQL that can follow project moves.
 - [Discord embeds](discord-embeds.md) — Public server widgets are not authenticated Discord clients; Activities are embedded inside Discord.
 - [Public proxy access](public-proxy-access.md) — Keep public use protected with server-side limits, origin controls, and abuse monitoring before publishing.
+- [GitHub Pages browser release](github-pages-browser-release.md) — Keep device-local browser settings usable on Pages while Replit auth, sync, and proxy services are offline.
