@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="A diagnostic page for testing GitHub Pages connectivity to TPG's Replit proxy backend."
+    />
+    <title>GitHub Connection Test · TPG's Proxy Server</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family:
+          Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+          "Segoe UI", sans-serif;
+        background: #0c1016;
+        color: #e9eef5;
+        font-synthesis: none;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        min-width: 320px;
+        min-height: 100vh;
+        margin: 0;
+        padding: 32px 18px;
+        background:
+          radial-gradient(ellipse at 50% 0%, rgb(0 245 157 / 9%), transparent 40%),
+          #0c1016;
+      }
+
+      main {
+        width: min(100%, 720px);
+        margin: 0 auto;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 22px;
+        color: #aab5c4;
+        font-size: 13px;
+        font-weight: 650;
+        letter-spacing: 0.02em;
+      }
+
+      .brand-mark {
+        display: grid;
+        width: 36px;
+        height: 36px;
+        place-items: center;
+        border: 1px solid rgb(0 245 157 / 32%);
+        border-radius: 12px;
+        background: rgb(0 245 157 / 9%);
+        color: #00f59d;
+        font-size: 18px;
+        font-weight: 800;
+      }
+
+      .panel {
+        overflow: hidden;
+        border: 1px solid #26313e;
+        border-radius: 20px;
+        background: rgb(17 23 32 / 94%);
+        box-shadow: 0 24px 80px rgb(0 0 0 / 30%);
+      }
+
+      .intro {
+        padding: clamp(24px, 6vw, 42px);
+        border-bottom: 1px solid #26313e;
+      }
+
+      .eyebrow {
+        margin: 0 0 10px;
+        color: #00f59d;
+        font-size: 11px;
+        font-weight: 750;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: clamp(26px, 5vw, 38px);
+        letter-spacing: -0.045em;
+        line-height: 1.12;
+      }
+
+      .summary {
+        max-width: 560px;
+        margin: 14px 0 0;
+        color: #aab5c4;
+        font-size: 15px;
+        line-height: 1.65;
+      }
+
+      .notice {
+        margin-top: 22px;
+        padding: 13px 15px;
+        border: 1px solid rgb(245 190 79 / 28%);
+        border-radius: 12px;
+        background: rgb(245 190 79 / 8%);
+        color: #e8d6ac;
+        font-size: 13px;
+        line-height: 1.55;
+      }
+
+      .notice strong {
+        display: block;
+        margin-bottom: 3px;
+        color: #f2c76f;
+      }
+
+      .content {
+        padding: clamp(20px, 5vw, 32px) clamp(24px, 6vw, 42px) 34px;
+      }
+
+      label {
+        display: block;
+        margin-bottom: 8px;
+        color: #dbe3ee;
+        font-size: 13px;
+        font-weight: 650;
+      }
+
+      .input-row {
+        display: flex;
+        gap: 10px;
+      }
+
+      input {
+        min-width: 0;
+        flex: 1;
+        padding: 12px 14px;
+        border: 1px solid #344154;
+        border-radius: 11px;
+        outline: none;
+        background: #0c1119;
+        color: #eff4fa;
+        font: inherit;
+        font-size: 14px;
+      }
+
+      input:focus {
+        border-color: #00c985;
+        box-shadow: 0 0 0 3px rgb(0 245 157 / 12%);
+      }
+
+      input::placeholder {
+        color: #738096;
+      }
+
+      button {
+        padding: 0 17px;
+        border: 0;
+        border-radius: 11px;
+        background: #00e894;
+        color: #06251a;
+        cursor: pointer;
+        font: inherit;
+        font-size: 14px;
+        font-weight: 750;
+        white-space: nowrap;
+      }
+
+      button:hover {
+        background: #28ffb1;
+      }
+
+      button:disabled {
+        cursor: wait;
+        opacity: 0.65;
+      }
+
+      .hint {
+        margin: 8px 0 0;
+        color: #8390a2;
+        font-size: 12px;
+        line-height: 1.5;
+      }
+
+      .results {
+        display: grid;
+        gap: 9px;
+        margin: 24px 0 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .result {
+        display: grid;
+        grid-template-columns: 24px 1fr auto;
+        align-items: center;
+        gap: 10px;
+        min-height: 54px;
+        padding: 10px 13px;
+        border: 1px solid #273241;
+        border-radius: 12px;
+        background: #131a24;
+      }
+
+      .result-icon {
+        display: grid;
+        width: 22px;
+        height: 22px;
+        place-items: center;
+        border: 1px solid #384557;
+        border-radius: 50%;
+        color: #8b98aa;
+        font-size: 12px;
+        font-weight: 800;
+      }
+
+      .result[data-state="pass"] .result-icon {
+        border-color: rgb(0 245 157 / 38%);
+        background: rgb(0 245 157 / 11%);
+        color: #00f59d;
+      }
+
+      .result[data-state="fail"] .result-icon {
+        border-color: rgb(255 100 100 / 42%);
+        background: rgb(255 100 100 / 10%);
+        color: #ff8585;
+      }
+
+      .result[data-state="running"] .result-icon {
+        border-color: rgb(95 165 255 / 42%);
+        color: #82b8ff;
+      }
+
+      .result-name {
+        font-size: 13px;
+        font-weight: 650;
+      }
+
+      .result-detail {
+        margin-top: 3px;
+        color: #8d9aab;
+        font-size: 12px;
+        line-height: 1.4;
+        overflow-wrap: anywhere;
+      }
+
+      .result-status {
+        color: #8d9aab;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+
+      .result[data-state="pass"] .result-status {
+        color: #00e894;
+      }
+
+      .result[data-state="fail"] .result-status {
+        color: #ff8585;
+      }
+
+      .footer {
+        display: flex;
+        justify-content: space-between;
+        gap: 16px;
+        margin-top: 23px;
+        color: #8290a2;
+        font-size: 12px;
+        line-height: 1.5;
+      }
+
+      a {
+        color: #7debc2;
+        text-decoration: none;
+      }
+
+      a:hover {
+        text-decoration: underline;
+      }
+
+      @media (max-width: 560px) {
+        body {
+          padding: 20px 12px;
+        }
+
+        .input-row {
+          flex-direction: column;
+        }
+
+        button {
+          min-height: 44px;
+        }
+
+        .footer {
+          flex-direction: column;
+        }
+
+        .result {
+          grid-template-columns: 24px 1fr;
+        }
+
+        .result-status {
+          grid-column: 2;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">T</span>
+        <span>TPG's Proxy Server</span>
+      </div>
+
+      <section class="panel" aria-labelledby="page-title">
+        <header class="intro">
+          <p class="eyebrow">GitHub Pages · Replit preview</p>
+          <h1 id="page-title">Connection test</h1>
+          <p class="summary">
+            Check whether a GitHub Pages page can reach the Replit API,
+            Scramjet bootstrap files, and Wisp WebSocket.
+          </p>
+          <div class="notice" role="note">
+            <strong>Diagnostics only</strong>
+            This page checks connectivity. It does not open websites, create a
+            proxy session, or send sign-in information.
+          </div>
+        </header>
+
+        <div class="content">
+          <form id="connection-form">
+            <label for="backend-url">Replit backend address</label>
+            <div class="input-row">
+              <input
+                id="backend-url"
+                name="backend"
+                type="url"
+                autocomplete="url"
+                placeholder="https://your-preview.replit.dev"
+                required
+              />
+              <button id="run-test" type="submit">Run test</button>
+            </div>
+            <p class="hint">
+              Use a Replit preview or published address. Only replit.dev and
+              replit.app hosts are accepted.
+            </p>
+          </form>
+
+          <ul class="results" id="results" aria-live="polite">
+            <li class="result" data-check="api" data-state="idle">
+              <span class="result-icon" aria-hidden="true">·</span>
+              <div>
+                <div class="result-name">API health</div>
+                <div class="result-detail">Waiting to test</div>
+              </div>
+              <span class="result-status">Waiting</span>
+            </li>
+            <li class="result" data-check="proxy" data-state="idle">
+              <span class="result-icon" aria-hidden="true">·</span>
+              <div>
+                <div class="result-name">Scramjet status</div>
+                <div class="result-detail">Waiting to test</div>
+              </div>
+              <span class="result-status">Waiting</span>
+            </li>
+            <li class="result" data-check="bootstrap" data-state="idle">
+              <span class="result-icon" aria-hidden="true">·</span>
+              <div>
+                <div class="result-name">Bootstrap and service worker</div>
+                <div class="result-detail">Waiting to test</div>
+              </div>
+              <span class="result-status">Waiting</span>
+            </li>
+            <li class="result" data-check="wisp" data-state="idle">
+              <span class="result-icon" aria-hidden="true">·</span>
+              <div>
+                <div class="result-name">Wisp WebSocket</div>
+                <div class="result-detail">Waiting to test</div>
+              </div>
+              <span class="result-status">Waiting</span>
+            </li>
+          </ul>
+
+          <div class="footer">
+            <span>Temporary preview addresses may change or stop when the workspace closes.</span>
+            <a href="./">Back to TPG's Proxy Server</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      const form = document.querySelector("#connection-form");
+      const backendInput = document.querySelector("#backend-url");
+      const runButton = document.querySelector("#run-test");
+      const queryBackend = new URLSearchParams(location.search).get("backend");
+      if (queryBackend) backendInput.value = queryBackend;
+
+      const checks = {
+        api: document.querySelector('[data-check="api"]'),
+        proxy: document.querySelector('[data-check="proxy"]'),
+        bootstrap: document.querySelector('[data-check="bootstrap"]'),
+        wisp: document.querySelector('[data-check="wisp"]'),
+      };
+
+      function setResult(name, state, detail, status) {
+        const row = checks[name];
+        row.dataset.state = state;
+        row.querySelector(".result-icon").textContent =
+          state === "pass" ? "✓" : state === "fail" ? "!" : state === "running" ? "…" : "·";
+        row.querySelector(".result-detail").textContent = detail;
+        row.querySelector(".result-status").textContent = status;
+      }
+
+      function validateBackend(rawValue) {
+        const backend = new URL(rawValue);
+        if (backend.protocol !== "https:") {
+          throw new Error("Use an HTTPS Replit address.");
+        }
+        const host = backend.hostname.toLowerCase();
+        if (!host.endsWith(".replit.dev") && !host.endsWith(".replit.app")) {
+          throw new Error("Only replit.dev and replit.app hosts are accepted.");
+        }
+        if (backend.username || backend.password || backend.search || backend.hash) {
+          throw new Error("Enter only the base address, without credentials or query parameters.");
+        }
+        backend.pathname = "/";
+        return backend.origin;
+      }
+
+      async function getText(url) {
+        const response = await fetch(url, {
+          cache: "no-store",
+          credentials: "omit",
+          mode: "cors",
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.text();
+      }
+
+      async function testWebSocket(backendOrigin) {
+        const socketUrl = backendOrigin.replace(/^https:/, "wss:") + "/wisp/";
+        return new Promise((resolve, reject) => {
+          const socket = new WebSocket(socketUrl);
+          const timeout = setTimeout(() => {
+            socket.close();
+            reject(new Error("Connection timed out."));
+          }, 7000);
+          let opened = false;
+          socket.addEventListener("open", () => {
+            opened = true;
+            clearTimeout(timeout);
+            socket.close(1000, "Handshake test complete");
+            resolve("WebSocket upgrade succeeded; no proxy traffic was sent.");
+          }, { once: true });
+          socket.addEventListener("error", () => {
+            clearTimeout(timeout);
+            reject(new Error("Browser could not open the Wisp WebSocket."));
+          }, { once: true });
+          socket.addEventListener("close", (event) => {
+            if (!opened) {
+              clearTimeout(timeout);
+              reject(new Error(`Socket closed before opening (code ${event.code}).`));
+            }
+          }, { once: true });
+        });
+      }
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        runButton.disabled = true;
+
+        let backendOrigin;
+        try {
+          backendOrigin = validateBackend(backendInput.value.trim());
+        } catch (error) {
+          for (const check of Object.keys(checks)) {
+            setResult(check, "idle", "Waiting to test", "Waiting");
+          }
+          setResult("api", "fail", error.message, "Invalid address");
+          runButton.disabled = false;
+          return;
+        }
+
+        for (const check of Object.keys(checks)) {
+          setResult(check, "running", "Checking the Replit preview…", "Testing");
+        }
+
+        const [healthResult, proxyResult, bootstrapResult, workerResult] =
+          await Promise.allSettled([
+            getText(backendOrigin + "/api/healthz"),
+            getText(backendOrigin + "/api/proxy/status"),
+            getText(backendOrigin + "/bootstrap-init.js"),
+            getText(backendOrigin + "/sw.js"),
+          ]);
+        let httpChecksPassed = true;
+
+        try {
+          if (healthResult.status === "rejected") throw healthResult.reason;
+          const health = JSON.parse(healthResult.value);
+          if (health.status !== "ok") {
+            throw new Error("The API health route did not report ready.");
+          }
+          setResult("api", "pass", "API health endpoint responded.", "Connected");
+        } catch (error) {
+          httpChecksPassed = false;
+          const message =
+            error instanceof Error ? error.message : "API check failed.";
+          setResult("api", "fail", message, "Failed");
+        }
+
+        try {
+          if (proxyResult.status === "rejected") throw proxyResult.reason;
+          const proxy = JSON.parse(proxyResult.value);
+          if (proxy.status !== "ready") {
+            throw new Error(proxy.message || "Scramjet is not ready.");
+          }
+          setResult("proxy", "pass", "Scramjet reports ready.", "Ready");
+        } catch (error) {
+          httpChecksPassed = false;
+          const message =
+            error instanceof Error ? error.message : "Scramjet status check failed.";
+          setResult("proxy", "fail", message, "Failed");
+        }
+
+        try {
+          if (bootstrapResult.status === "rejected") throw bootstrapResult.reason;
+          if (workerResult.status === "rejected") throw workerResult.reason;
+          if (
+            !bootstrapResult.value.includes("initBootstrap") ||
+            !workerResult.value.includes("importScripts")
+          ) {
+            throw new Error("Bootstrap or service-worker response was incomplete.");
+          }
+          setResult(
+            "bootstrap",
+            "pass",
+            "Bootstrap and service-worker files are reachable.",
+            "Reachable",
+          );
+        } catch (error) {
+          httpChecksPassed = false;
+          const message = error instanceof Error ? error.message : "Bootstrap check failed.";
+          setResult("bootstrap", "fail", message, "Failed");
+        }
+
+        if (!httpChecksPassed) {
+          setResult("wisp", "idle", "Skipped because an HTTP check failed.", "Skipped");
+          runButton.disabled = false;
+          return;
+        }
+
+        try {
+          const message = await testWebSocket(backendOrigin);
+          setResult("wisp", "pass", message, "Connected");
+        } catch (error) {
+          const message =
+            error instanceof Error ? error.message : "WebSocket check failed.";
+          setResult("wisp", "fail", message, "Failed");
+        } finally {
+          runButton.disabled = false;
+        }
+      });
+
+      if (queryBackend) form.requestSubmit();
+    </script>
+  </body>
+</html>
