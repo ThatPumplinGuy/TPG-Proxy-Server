@@ -262,6 +262,23 @@
         color: #ff8585;
       }
 
+      .diagnosis {
+        margin-top: 14px;
+        padding: 14px 15px;
+        border: 1px solid rgb(255 133 133 / 30%);
+        border-radius: 12px;
+        background: rgb(255 100 100 / 7%);
+        color: #d9c6c9;
+        font-size: 13px;
+        line-height: 1.55;
+      }
+
+      .diagnosis strong {
+        display: block;
+        margin-bottom: 4px;
+        color: #ff9999;
+      }
+
       .footer {
         display: flex;
         justify-content: space-between;
@@ -385,6 +402,16 @@
             </li>
           </ul>
 
+          <div class="diagnosis" id="network-diagnosis" role="status" hidden>
+            <strong>Browser blocked the preview connection</strong>
+            This GitHub Pages page is public, but the temporary
+            <code>.replit.dev</code> preview is being treated as a local
+            network address by the browser. A public Pages site cannot rely
+            on that preview being reachable. Normal CORS headers cannot
+            override this browser restriction; a stable public backend
+            address is needed. No proxy traffic or sign-in data was sent.
+          </div>
+
           <div class="footer">
             <span>Temporary preview addresses may change or stop when the workspace closes.</span>
             <a href="./">Back to TPG's Proxy Server</a>
@@ -397,6 +424,7 @@
       const form = document.querySelector("#connection-form");
       const backendInput = document.querySelector("#backend-url");
       const runButton = document.querySelector("#run-test");
+      const networkDiagnosis = document.querySelector("#network-diagnosis");
       const queryBackend = new URLSearchParams(location.search).get("backend");
       if (queryBackend) backendInput.value = queryBackend;
 
@@ -440,6 +468,24 @@
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         return response.text();
+      }
+
+      function isNetworkError(error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return (
+          error instanceof TypeError ||
+          /failed to fetch|networkerror|load failed/i.test(message)
+        );
+      }
+
+      function formatCheckError(error, backendOrigin) {
+        const message = error instanceof Error ? error.message : "Connection check failed.";
+        const backendHost = new URL(backendOrigin).hostname.toLowerCase();
+        if (backendHost.endsWith(".replit.dev") && isNetworkError(error)) {
+          networkDiagnosis.hidden = false;
+          return "Browser blocked the request to this temporary preview (local-network restriction).";
+        }
+        return message;
       }
 
       async function testWebSocket(backendOrigin) {
@@ -489,6 +535,7 @@
         for (const check of Object.keys(checks)) {
           setResult(check, "running", "Checking the Replit preview…", "Testing");
         }
+        networkDiagnosis.hidden = true;
 
         const [healthResult, proxyResult, bootstrapResult, workerResult] =
           await Promise.allSettled([
@@ -508,9 +555,9 @@
           setResult("api", "pass", "API health endpoint responded.", "Connected");
         } catch (error) {
           httpChecksPassed = false;
-          const message =
-            error instanceof Error ? error.message : "API check failed.";
-          setResult("api", "fail", message, "Failed");
+          const message = formatCheckError(error, backendOrigin);
+          const blocked = message.startsWith("Browser blocked");
+          setResult("api", "fail", message, blocked ? "Blocked" : "Failed");
         }
 
         try {
@@ -522,9 +569,9 @@
           setResult("proxy", "pass", "Scramjet reports ready.", "Ready");
         } catch (error) {
           httpChecksPassed = false;
-          const message =
-            error instanceof Error ? error.message : "Scramjet status check failed.";
-          setResult("proxy", "fail", message, "Failed");
+          const message = formatCheckError(error, backendOrigin);
+          const blocked = message.startsWith("Browser blocked");
+          setResult("proxy", "fail", message, blocked ? "Blocked" : "Failed");
         }
 
         try {
@@ -544,12 +591,16 @@
           );
         } catch (error) {
           httpChecksPassed = false;
-          const message = error instanceof Error ? error.message : "Bootstrap check failed.";
-          setResult("bootstrap", "fail", message, "Failed");
+          const message = formatCheckError(error, backendOrigin);
+          const blocked = message.startsWith("Browser blocked");
+          setResult("bootstrap", "fail", message, blocked ? "Blocked" : "Failed");
         }
 
         if (!httpChecksPassed) {
-          setResult("wisp", "idle", "Skipped because an HTTP check failed.", "Skipped");
+          const detail = networkDiagnosis.hidden
+            ? "Skipped because an HTTP check failed."
+            : "Skipped because the browser blocked the HTTP checks.";
+          setResult("wisp", "idle", detail, "Skipped");
           runButton.disabled = false;
           return;
         }
