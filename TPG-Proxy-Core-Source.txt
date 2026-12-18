@@ -1,0 +1,1102 @@
+TPG PROXY CORE — SOURCE TRANSCRIPT
+
+Core Scramjet/Wisp integration only. This is reference source text, not an executable .txt program. No host webpage markup, CSS, JSX UI, account/social/storage routes, or database is included.
+
+
+===== BEGIN FILE: artifacts/api-server/src/lib/proxy-runtime.ts =====
+import { bootstrap } from "@mercuryworkshop/proxy-bootstrap";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { resolve, sep } from "node:path";
+import type { Duplex } from "node:stream";
+import { logger } from "./logger";
+
+export type ProxyStatus = {
+  status: "starting" | "ready" | "error";
+  message: string;
+  transport: "libcurl";
+  wispPath: string;
+};
+
+type BootstrapRoutes = Awaited<ReturnType<typeof bootstrap>>;
+
+const wispPath = "/wisp/";
+let proxyStatus: ProxyStatus = {
+  status: "starting",
+  message: "Starting the Scramjet server runtime.",
+  transport: "libcurl",
+  wispPath,
+};
+let routes: BootstrapRoutes | undefined;
+
+export function getProxyStatus(): ProxyStatus {
+  return { ...proxyStatus };
+}
+
+export async function startProxyRuntime(): Promise<void> {
+  try {
+    const downloadedFilesDir =
+      resolve(process.cwd(), "artifacts/api-server/.cache/scramjet") + sep;
+    routes = await bootstrap({ downloadedFilesDir });
+    proxyStatus = {
+      ...proxyStatus,
+      status: "ready",
+      message: "Scramjet bootstrap is ready.",
+    };
+    logger.info("Scramjet bootstrap is ready.");
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Scramjet bootstrap failed.";
+    proxyStatus = { ...proxyStatus, status: "error", message };
+    logger.error({ err: error }, "Scramjet bootstrap failed.");
+  }
+}
+
+export function proxyBootstrapMiddleware(
+  req: IncomingMessage,
+  res: ServerResponse,
+  next: (error?: unknown) => void,
+): void {
+  if (routes?.routeRequest(req, res)) return;
+  next();
+}
+
+export function routeProxyUpgrade(
+  req: IncomingMessage,
+  socket: Duplex,
+  head: Buffer,
+): boolean {
+  return routes?.routeUpgrade(req, socket, head) ?? false;
+}
+===== END FILE: artifacts/api-server/src/lib/proxy-runtime.ts =====
+
+===== BEGIN FILE: artifacts/api-server/src/index.ts =====
+import app from "./app";
+import { createServer } from "node:http";
+import { logger } from "./lib/logger";
+import { routeProxyUpgrade, startProxyRuntime } from "./lib/proxy-runtime";
+
+const rawPort = process.env["PORT"];
+
+if (!rawPort) {
+  throw new Error(
+    "PORT environment variable is required but was not provided.",
+  );
+}
+
+const port = Number(rawPort);
+
+if (Number.isNaN(port) || port <= 0) {
+  throw new Error(`Invalid PORT value: "${rawPort}"`);
+}
+
+const server = createServer(app);
+
+server.on("upgrade", (req, socket, head) => {
+  if (!routeProxyUpgrade(req, socket, head)) socket.destroy();
+});
+
+server.listen(port, () => {
+  logger.info({ port }, "Server listening");
+  void startProxyRuntime();
+});
+
+server.on("error", (err) => {
+  if (err) {
+    logger.error({ err }, "Error listening on port");
+    process.exit(1);
+  }
+});
+===== END FILE: artifacts/api-server/src/index.ts =====
+
+===== BEGIN FILE: artifacts/api-server/src/routes/health.ts =====
+import { Router, type IRouter } from "express";
+import { HealthCheckResponse } from "@workspace/api-zod";
+
+const router: IRouter = Router();
+
+router.get("/healthz", (_req, res) => {
+  const data = HealthCheckResponse.parse({ status: "ok" });
+  res.json(data);
+});
+
+export default router;
+===== END FILE: artifacts/api-server/src/routes/health.ts =====
+
+===== BEGIN FILE: artifacts/api-server/src/routes/proxy-status.ts =====
+import { GetProxyStatusResponse } from "@workspace/api-zod";
+import { Router, type IRouter } from "express";
+import { getProxyStatus } from "../lib/proxy-runtime";
+
+const router: IRouter = Router();
+
+router.get("/proxy/status", (_req, res) => {
+  res.json(GetProxyStatusResponse.parse(getProxyStatus()));
+});
+
+export default router;
+===== END FILE: artifacts/api-server/src/routes/proxy-status.ts =====
+
+===== BEGIN FILE: artifacts/api-server/.replit-artifact/artifact.toml =====
+kind = "api"
+previewPath = "/api" # TODO - should be excluded from preview in the first place
+title = "API Server"
+version = "1.0.0"
+id = "3B4_FFSkEVBkAeYMFRJ2e"
+
+[[services]]
+localPort = 8080
+name = "API Server"
+paths = ["/api/__clerk", "/api", "/sw.js", "/bootstrap-init.js", "/controller", "/scram", "/clients", "/wisp"]
+
+[services.development]
+run = "pnpm --filter @workspace/api-server run dev"
+
+[services.production]
+
+[services.production.build]
+args = ["pnpm", "--filter", "@workspace/api-server", "run", "build"]
+
+[services.production.build.env]
+NODE_ENV = "production"
+
+[services.production.run]
+# we don't run through pnpm to make startup faster in production
+args = ["node", "--enable-source-maps", "artifacts/api-server/dist/index.mjs"]
+
+[services.production.run.env]
+PORT = "8080"
+NODE_ENV = "production"
+
+[services.production.health.startup]
+path = "/api/healthz"
+===== END FILE: artifacts/api-server/.replit-artifact/artifact.toml =====
+
+===== BEGIN FILE: artifacts/tpgs-proxy-server/src/lib/proxy-auth.ts =====
+const AUTH_PROVIDER_DOMAINS = [
+  "google.com",
+  "microsoftonline.com",
+  "live.com",
+  "discord.com",
+  "spotify.com",
+  "proton.me",
+  "protonmail.com",
+  "openai.com",
+  "fandom.com",
+];
+
+const AUTH_ENTRY_SUBDOMAINS = /^(?:accounts|auth|login|signin|sso)\./i;
+const GOOGLE_AUTH_HOSTS = new Set(["accounts.google.com", "auth.google.com"]);
+
+export function isGoogleAuthHost(value: string): boolean {
+  try {
+    const host = value.includes("://")
+      ? new URL(value).hostname.toLowerCase()
+      : value.toLowerCase().replace(/\.$/, "");
+    return GOOGLE_AUTH_HOSTS.has(host);
+  } catch {
+    return false;
+  }
+}
+
+export function isAuthFlowUrl(value: string, base: string): boolean {
+  try {
+    const url = new URL(value, base);
+    const host = url.hostname.toLowerCase();
+    const knownAuthHost = AUTH_PROVIDER_DOMAINS.some(
+      (domain) => host === domain || host.endsWith(`.${domain}`),
+    );
+    const oauthParameters = url.searchParams.has("client_id")
+      && (url.searchParams.has("redirect_uri") || url.searchParams.has("response_type"));
+    const authPath = /(?:oauth|authoriz|sign[-_]?in|log[-_]?in|sso)/i.test(url.pathname);
+    const providerEntryPoint = knownAuthHost && AUTH_ENTRY_SUBDOMAINS.test(host);
+
+    return oauthParameters || providerEntryPoint || (knownAuthHost && authPath);
+  } catch {
+    return false;
+  }
+}
+===== END FILE: artifacts/tpgs-proxy-server/src/lib/proxy-auth.ts =====
+
+===== BEGIN FILE: artifacts/tpgs-proxy-server/src/lib/ad-blocking.ts =====
+export const AD_BLOCK_STORAGE_KEY = 'scramjet_ultra_ad_block_enabled_v1';
+
+const KNOWN_AD_HOSTS = [
+  'doubleclick.net',
+  'googleadservices.com',
+  'googlesyndication.com',
+  'adservice.google.com',
+  'highperformanceformat.com',
+  'adnxs.com',
+  'taboola.com',
+  'outbrain.com',
+  'propellerads.com',
+  'popads.net',
+  'exoclick.com',
+  'exosrv.com',
+];
+
+const MEDIA_DESTINATIONS = new Set(['audio', 'video', 'track']);
+const MEDIA_FILE_EXTENSION = /\.(?:aac|m3u8|m4a|m4s|m4v|mp3|mp4|mpd|ogg|ogv|ts|webm)$/i;
+
+export function loadAdBlockEnabled(): boolean {
+  try {
+    return localStorage.getItem(AD_BLOCK_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function saveAdBlockEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(AD_BLOCK_STORAGE_KEY, String(enabled));
+  } catch {
+    // Keep the setting usable for this session if storage is unavailable.
+  }
+}
+
+export function shouldBlockAdRequest(rawUrl: string, destination = ''): boolean {
+  if (MEDIA_DESTINATIONS.has(destination.toLowerCase())) return false;
+
+  try {
+    const url = new URL(rawUrl);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+    if (MEDIA_FILE_EXTENSION.test(url.pathname)) return false;
+
+    const host = url.hostname.toLowerCase();
+    return KNOWN_AD_HOSTS.some((domain) => host === domain || host.endsWith(`.${domain}`));
+  } catch {
+    return false;
+  }
+}
+===== END FILE: artifacts/tpgs-proxy-server/src/lib/ad-blocking.ts =====
+
+===== BEGIN EXCERPT: artifacts/tpgs-proxy-server/src/App.tsx lines 122-731 — proxy runtime types, compatibility plugins, ad blocking, diagnostics, and page navigation hooks =====
+type TabRecord = { id: string; title: string; url: string; pendingUrl: string; home: boolean; favicon?: string; faviconFallback?: string };
+type ReaderHistory = { urls: string[]; index: number };
+type ProxyFrame = {
+  go: (url: string) => Promise<void> | void;
+  back: () => void;
+  forward: () => void;
+  reload: () => void;
+};
+type ScramjetController = {
+  createFrame: (element: HTMLIFrameElement, options: { plugins: unknown[] }) => ProxyFrame;
+};
+type ProxyDiagnosticInput = {
+  tabId: string;
+  site: string;
+  code: string;
+  destination: string;
+  message: string;
+};
+type ProxyDiagnostic = ProxyDiagnosticInput & {
+  key: string;
+  count: number;
+  lastSeen: number;
+};
+type DiagnosticFrame = {
+  hooks: { init: { post: unknown }; error: { request: unknown } };
+  fetchHandler: { hooks: { fetch: { preresponse: unknown } } };
+};
+type RuntimeManagedPlugin = {
+  install(frame: unknown): void;
+  tap(hook: unknown, callback: (context: unknown, props: unknown) => void, options?: { after?: string[] }): void;
+};
+type RuntimeEventHandler = RuntimeManagedPlugin & {
+  addEventListener(target: EventTarget, eventName: string, listener: (event: MouseEvent) => void): void;
+};
+type RuntimeUtils = {
+  UrlWatcherPlugin: new (callback: (url: string) => void) => unknown;
+  CatchEscapedLinksPlugin: new (callback: (url: URL) => URL) => unknown;
+  ManagedPlugin: new (name: string, dependencies: string[]) => RuntimeManagedPlugin;
+  EventHandlerPlugin: new (options?: { events?: string[] }) => RuntimeEventHandler;
+};
+declare global {
+  interface Window {
+    initBootstrap?: () => Promise<ScramjetController>;
+    $scramjetUtils?: RuntimeUtils;
+    scramjetBootstrapPromise?: Promise<ScramjetController>;
+  }
+}
+
+function diagnosticHost(value: unknown): string {
+  try {
+    return new URL(String(value)).hostname.toLowerCase() || 'unknown host';
+  } catch {
+    return 'unknown host';
+  }
+}
+
+function resolveProxyNavigationUrl(value: unknown, base: string): string | null {
+  if (value === null || value === undefined || String(value).trim() === '') return null;
+  if (String(value).trim().toLowerCase() === 'about:blank') return '';
+  try {
+    const url = new URL(String(value), base);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function displayRequestDestination(destination: string): string {
+  if (destination === 'document') return 'page';
+  if (destination === 'iframe' || destination === 'frame') return 'embedded page';
+  if (destination === 'empty') return 'fetch/XHR';
+  return destination;
+}
+
+function collectTextMatchRanges(document: Document, root: HTMLElement, query: string): Range[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return [];
+
+  const textNodes: Array<{ node: Text; start: number; end: number }> = [];
+  const nodeFilter = document.defaultView?.NodeFilter.SHOW_TEXT ?? 4;
+  const walker = document.createTreeWalker(root, nodeFilter);
+  let combinedText = '';
+  let previousParent: Element | null = null;
+  let previousWasBlock = false;
+  let currentNode = walker.nextNode();
+  while (currentNode) {
+    const textNode = currentNode as Text;
+    const parent = textNode.parentElement;
+    const value = textNode.nodeValue || '';
+    if (parent && value.trim() && !parent.closest('script,style,noscript,svg,input,textarea,select,option,[hidden],[aria-hidden="true"]')) {
+      const style = document.defaultView?.getComputedStyle(parent);
+      if (style?.display !== 'none' && style?.visibility !== 'hidden') {
+        const isBlock = /^(block|flex|grid|list-item|table|flow-root)/.test(style?.display || '');
+        if (previousParent && previousParent !== parent && (previousWasBlock || isBlock)) combinedText += ' ';
+        const start = combinedText.length;
+        combinedText += value;
+        textNodes.push({ node: textNode, start, end: combinedText.length });
+        previousParent = parent;
+        previousWasBlock = isBlock;
+      }
+    }
+    currentNode = walker.nextNode();
+  }
+
+  const searchableText = combinedText.toLowerCase();
+  const entryAt = (offset: number) => {
+    let low = 0;
+    let high = textNodes.length - 1;
+    while (low <= high) {
+      const middle = Math.floor((low + high) / 2);
+      const entry = textNodes[middle];
+      if (offset < entry.start) high = middle - 1;
+      else if (offset >= entry.end) low = middle + 1;
+      else return entry;
+    }
+    return null;
+  };
+
+  const ranges: Range[] = [];
+  let offset = searchableText.indexOf(needle);
+  while (offset !== -1 && ranges.length < 1000) {
+    const first = entryAt(offset);
+    const last = entryAt(offset + needle.length - 1);
+    if (first && last) {
+      const range = document.createRange();
+      range.setStart(first.node, offset - first.start);
+      range.setEnd(last.node, offset + needle.length - last.start);
+      ranges.push(range);
+    }
+    offset = searchableText.indexOf(needle, offset + needle.length);
+  }
+  return ranges;
+}
+
+function classifyPageFailure(
+  value: unknown,
+  target?: EventTarget | null,
+): { code: string; destination: string; message: string } | null {
+  const message = value instanceof Error
+    ? value.message
+    : typeof value === 'string' ? value : '';
+  const normalized = message.toLowerCase();
+  if (normalized.includes('attempted to fetch from same origin')) {
+    return {
+      code: 'Origin safety check',
+      destination: 'fetch/XHR',
+      message: 'Scramjet stopped a request that crossed its same-origin safety boundary. This protection stays enabled.',
+    };
+  }
+  if (normalized.includes('integrity') || normalized.includes('digest')) {
+    return {
+      code: 'Resource integrity check',
+      destination: 'script/style',
+      message: 'The site rejected a proxied script or stylesheet because its integrity check did not match.',
+    };
+  }
+
+  const element = target as { tagName?: string; integrity?: string } | null | undefined;
+  if (element?.integrity && (element.tagName === 'LINK' || element.tagName === 'SCRIPT')) {
+    return {
+      code: 'Resource integrity check',
+      destination: element.tagName === 'LINK' ? 'style' : 'script',
+      message: 'The site rejected a proxied resource because its integrity check did not match.',
+    };
+  }
+
+  return null;
+}
+
+function createProxyNewTabPlugin(
+  utils: RuntimeUtils,
+  getPageUrl: () => string,
+  onNewTab: (url: string) => void,
+): unknown {
+  return new (class extends utils.ManagedPlugin {
+    constructor() {
+      super('tpgs-in-app-new-tabs', ['event-handler']);
+    }
+
+    install(frame: unknown): void {
+      super.install(frame);
+      const proxyFrame = frame as {
+        hooks: { init: { post: unknown } };
+        plugins: Array<{ name: string }>;
+      };
+
+      this.tap(proxyFrame.hooks.init.post, (context) => {
+        const frameWindow = (context as { window: Window }).window;
+        const eventHandler = proxyFrame.plugins.find((plugin) => plugin.name === 'event-handler') as RuntimeEventHandler | undefined;
+        if (!eventHandler) return;
+        const attachedLinks = new WeakSet<HTMLAnchorElement>();
+        const specialTargets = new Set(['_self', '_top', '_parent', '_unfencedtop']);
+
+        const attachLink = (anchor: HTMLAnchorElement) => {
+          if (attachedLinks.has(anchor)) return;
+          attachedLinks.add(anchor);
+          const handleActivation = (event: MouseEvent) => {
+            if (anchor.hasAttribute('download') || event.altKey) return;
+            if (event.type === 'click' && event.button !== 0) return;
+            if (event.type === 'auxclick' && event.button !== 1) return;
+            const target = anchor.target.trim().toLowerCase();
+            const opensNewContext = target === '_blank'
+              || (Boolean(target) && !specialTargets.has(target))
+              || event.ctrlKey
+              || event.metaKey
+              || event.shiftKey
+              || event.button === 1;
+            if (!opensNewContext) return;
+
+            const destination = resolveProxyNavigationUrl(anchor.href, getPageUrl());
+            if (destination === null) return;
+            // Keep provider sign-in links on Scramjet's native popup/navigation
+            // path. OAuth pages may depend on window.opener and a real popup handle.
+            if (isAuthFlowUrl(destination, getPageUrl())) return;
+            event.preventDefault();
+            event.stopPropagation();
+            event.stopImmediatePropagation();
+            onNewTab(destination);
+          };
+
+          eventHandler.addEventListener(anchor, 'click', handleActivation);
+          eventHandler.addEventListener(anchor, 'auxclick', handleActivation);
+        };
+
+        const attachTree = (node: Node) => {
+          if (node.nodeType !== Node.ELEMENT_NODE) return;
+          const element = node as Element;
+          if (element.tagName.toLowerCase() === 'a') attachLink(element as HTMLAnchorElement);
+          element.querySelectorAll('a').forEach((anchor) => attachLink(anchor));
+        };
+
+        frameWindow.document.querySelectorAll('a').forEach((anchor) => attachLink(anchor));
+        const observer = new MutationObserver((mutations: MutationRecord[]) => {
+          mutations.forEach((mutation) => mutation.addedNodes.forEach(attachTree));
+        });
+        observer.observe(frameWindow.document, { childList: true, subtree: true });
+
+        // Do not replace window.open here. Sign-in SDKs use its returned
+        // WindowProxy and window.opener/postMessage to complete OAuth flows.
+      }, { after: ['event-handler'] });
+    }
+  })();
+}
+
+function createFindInPageShortcutPlugin(
+  utils: RuntimeUtils,
+  onShortcut: (event: KeyboardEvent) => void,
+): unknown {
+  return new (class extends utils.ManagedPlugin {
+    constructor() {
+      super('tpgs-find-in-page-shortcut', []);
+    }
+
+    install(frame: unknown): void {
+      super.install(frame);
+      const shortcutFrame = frame as { hooks: { init: { post: unknown } } };
+      this.tap(shortcutFrame.hooks.init.post, (context) => {
+        const frameWindow = (context as { window: Window }).window;
+        frameWindow.addEventListener('keydown', onShortcut, true);
+      });
+    }
+  })();
+}
+
+function patchMicrosoftBrsConfigHtml(html: string): string | null {
+  let patched = false;
+  const result = html.replace(
+    /(<script\b[^>]*>)([\s\S]*?)(<\/script\s*>)/gi,
+    (completeScript, openingTag: string, scriptSource: string, closingTag: string) => {
+      if (!scriptSource.includes('Invalid BrsConfig URL') || !/data-bundle=['"]brs['"]/.test(scriptSource)) {
+        return completeScript;
+      }
+
+      const hrefRead = scriptSource.match(
+        /\b([A-Za-z_$][\w$]*)\.getAttribute\((["'])href\2\)(?=,[^;]{0,100}\.ServerData)/,
+      );
+      if (!hrefRead) return completeScript;
+
+      const variable = hrefRead[1];
+      const quote = hrefRead[2];
+      const compatibleRead = `${variable}.getAttribute(${quote}scramjet-attr-href${quote})||${variable}.getAttribute(${quote}href${quote})`;
+      const readIndex = hrefRead.index;
+      if (typeof readIndex !== 'number') return completeScript;
+      const compatibleSource = `${scriptSource.slice(0, readIndex)}${compatibleRead}${scriptSource.slice(readIndex + hrefRead[0].length)}`;
+      patched = true;
+      return `${openingTag}${compatibleSource}${closingTag}`;
+    },
+  );
+  return patched ? result : null;
+}
+
+function createMicrosoftAuthConfigLinkPlugin(utils: RuntimeUtils): unknown {
+  return new (class extends utils.ManagedPlugin {
+    constructor() {
+      super('tpgs-microsoft-auth-config-response', []);
+    }
+
+    install(frame: unknown): void {
+      super.install(frame);
+      const configFrame = frame as {
+        fetchHandler: { hooks: { fetch: { preresponse: unknown } } };
+      };
+
+      this.tap(configFrame.fetchHandler.hooks.fetch.preresponse, async (context, props) => {
+        const responseContext = context as { parsed?: { url?: unknown } };
+        const host = diagnosticHost(responseContext.parsed?.url).toLowerCase();
+        if (
+          host !== 'login.live.com'
+          && host !== 'login.microsoftonline.com'
+          && !host.endsWith('.live.com')
+          && !host.endsWith('.microsoftonline.com')
+        ) return;
+
+        const responseProps = props as {
+          response?: Response & { rawHeaders?: Array<[string, string]> };
+        };
+        const response = responseProps.response;
+        if (!response?.ok || !response.headers.get('content-type')?.toLowerCase().includes('text/html')) return;
+
+        const originalHtml = await response.clone().text();
+        const compatibleHtml = patchMicrosoftBrsConfigHtml(originalHtml);
+        if (!compatibleHtml) return;
+
+        const headers = new Headers(response.headers);
+        headers.delete('content-length');
+        headers.delete('content-encoding');
+        headers.delete('transfer-encoding');
+
+        const rawHeaders = response.rawHeaders
+          ?.filter(([name]) => !['content-length', 'content-encoding', 'transfer-encoding'].includes(name.toLowerCase()))
+          ?? [...headers.entries()];
+        const compatibleResponse = new Response(compatibleHtml, {
+          status: response.status,
+          statusText: response.statusText,
+          headers,
+        }) as Response & { rawHeaders?: Array<[string, string]> };
+        Object.defineProperties(compatibleResponse, {
+          rawHeaders: { configurable: true, value: rawHeaders },
+          url: { configurable: true, value: response.url },
+          redirected: { configurable: true, value: response.redirected },
+        });
+        responseProps.response = compatibleResponse;
+      });
+    }
+  })();
+}
+
+function createGoogleSignInLayoutPlugin(
+  utils: RuntimeUtils,
+  getPageHost: () => string,
+): unknown {
+  return new (class extends utils.ManagedPlugin {
+    constructor() {
+      super('tpgs-google-sign-in-layout', []);
+    }
+
+    install(frame: unknown): void {
+      super.install(frame);
+      const layoutFrame = frame as { hooks: { init: { post: unknown } } };
+
+      this.tap(layoutFrame.hooks.init.post, (context) => {
+        const pageWindow = (context as { window: Window }).window;
+        const pageDocument = pageWindow.document;
+        if (!isGoogleAuthHost(getPageHost())) return;
+
+        let fixed = false;
+        let observer: MutationObserver | null = null;
+        const fixFieldLayout = (): boolean => {
+          if (fixed || !isGoogleAuthHost(getPageHost())) return fixed;
+          const input = pageDocument.querySelector<HTMLInputElement>(
+            '#identifierId, input[name="identifier"], input[autocomplete="username"]',
+          );
+          const form = input?.closest('form');
+          if (!input || !form) return false;
+
+          const inputHeight = input.getBoundingClientRect().height;
+          if (inputHeight <= 0) return false;
+
+          fixed = true;
+          for (let ancestor = input.parentElement; ancestor && ancestor !== form; ancestor = ancestor.parentElement) {
+            // Google currently stretches this field's wrappers to 500px. Reset
+            // only oversized ancestors inside the email form, leaving normal
+            // fields and all other sites untouched.
+            if (ancestor.getBoundingClientRect().height > Math.max(inputHeight * 2, 140)) {
+              ancestor.style.setProperty('height', 'auto', 'important');
+            }
+            if (ancestor.querySelector('a, button, [role="button"]')) break;
+          }
+          observer?.disconnect();
+          return true;
+        };
+
+        const mutationObserver = new MutationObserver(() => {
+          if (fixFieldLayout()) mutationObserver.disconnect();
+        });
+        observer = mutationObserver;
+        mutationObserver.observe(pageDocument.documentElement, { childList: true, subtree: true });
+        pageWindow.requestAnimationFrame(() => { fixFieldLayout(); });
+        pageWindow.setTimeout(() => { fixFieldLayout(); }, 300);
+        pageWindow.setTimeout(() => { fixFieldLayout(); }, 1000);
+      }, { after: ['event-handler'] });
+    }
+  })();
+}
+
+function createProviderFetchCompatibilityPlugin(
+  utils: RuntimeUtils,
+  getPageHost: () => string,
+): unknown {
+  return new (class extends utils.ManagedPlugin {
+    constructor() {
+      super('tpgs-provider-fetch-compatibility', []);
+    }
+
+    install(frame: unknown): void {
+      super.install(frame);
+      const compatibilityFrame = frame as { hooks: { init: { post: unknown } } };
+
+      this.tap(compatibilityFrame.hooks.init.post, (context) => {
+        const host = getPageHost();
+        const supportedHost = host === 'open.spotify.com'
+          || host === 'login.microsoftonline.com'
+          || host.endsWith('.microsoftonline.com')
+          || host === 'login.live.com'
+          || host.endsWith('.live.com');
+        if (!supportedHost) return;
+
+        const pageWindow = (context as { window: Window }).window;
+        const pageRuntime = pageWindow as Window & typeof globalThis;
+        const pageDocument = pageWindow.document;
+
+        type RuntimeUrlClient = {
+          context?: { prefix?: { href?: string } };
+          unrewriteUrl?: (url: string) => string;
+        };
+        const runtimeClient = Object.getOwnPropertySymbols(pageDocument)
+          .map((symbol) => (pageDocument as unknown as Record<symbol, unknown>)[symbol])
+          .find((value): value is RuntimeUrlClient => {
+            const candidate = value as RuntimeUrlClient | null;
+            return typeof candidate?.unrewriteUrl === 'function'
+              && typeof candidate.context?.prefix?.href === 'string';
+          });
+        const proxyPrefix = runtimeClient?.context?.prefix?.href;
+
+        if (!runtimeClient?.unrewriteUrl || !proxyPrefix) return;
+
+        const originalFetch = pageWindow.fetch;
+        const proxyOrigin = new pageRuntime.URL(proxyPrefix).origin;
+        pageWindow.fetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+          let inputUrl: string | null = null;
+          if (typeof input === 'string') inputUrl = input;
+          else if (input instanceof pageRuntime.URL) inputUrl = input.href;
+          else if (input instanceof pageRuntime.Request) inputUrl = input.url;
+
+          // Some provider requests feed a Scramjet URL back into fetch. Unwrap
+          // only this frame's exact proxy prefix before Scramjet processes it
+          // again; the same-origin request guard remains in force.
+          if (!inputUrl?.startsWith(proxyPrefix)) {
+            return originalFetch.call(pageWindow, input, init);
+          }
+
+          try {
+            const remoteUrl = runtimeClient.unrewriteUrl!(inputUrl);
+            const parsedRemote = new pageRuntime.URL(remoteUrl);
+            if (
+              (parsedRemote.protocol !== 'http:' && parsedRemote.protocol !== 'https:')
+              || parsedRemote.origin === proxyOrigin
+            ) {
+              return originalFetch.call(pageWindow, input, init);
+            }
+
+            const normalizedInput = input instanceof pageRuntime.Request
+              ? new pageRuntime.Request(parsedRemote.href, input as unknown as RequestInit)
+              : input instanceof pageRuntime.URL
+                ? new pageRuntime.URL(parsedRemote.href)
+                : parsedRemote.href;
+            return originalFetch.call(pageWindow, normalizedInput, init);
+          } catch {
+            return originalFetch.call(pageWindow, input, init);
+          }
+        };
+      });
+    }
+  })();
+}
+
+function createAdBlockingPlugin(utils: RuntimeUtils, isEnabled: () => boolean): unknown {
+  return new (class extends utils.ManagedPlugin {
+    constructor() {
+      super('tpgs-optional-ad-blocking', []);
+    }
+
+    install(frame: unknown): void {
+      super.install(frame);
+      const requestFrame = frame as {
+        fetchHandler: { hooks: { fetch: { request: unknown } } };
+      };
+
+      this.tap(requestFrame.fetchHandler.hooks.fetch.request, (context, props) => {
+        if (!isEnabled()) return;
+
+        const requestContext = context as {
+          parsed?: { url?: unknown; destination?: string };
+        };
+        const parsedUrl = requestContext.parsed?.url;
+        if (!parsedUrl || !shouldBlockAdRequest(
+          String(parsedUrl),
+          requestContext.parsed?.destination || '',
+        )) return;
+
+        const requestProps = props as { earlyResponse?: Response };
+        if (!requestProps.earlyResponse) {
+          requestProps.earlyResponse = new Response(null, { status: 204 });
+        }
+      });
+    }
+  })();
+}
+
+function createProxyDiagnosticsPlugin(
+  utils: RuntimeUtils,
+  tabId: string,
+  getPageHost: () => string,
+  report: (diagnostic: ProxyDiagnosticInput) => void,
+): unknown {
+  return new (class extends utils.ManagedPlugin {
+    constructor() {
+      super('tpgs-proxy-diagnostics', []);
+    }
+
+    install(frame: unknown): void {
+      super.install(frame);
+      const diagnosticFrame = frame as DiagnosticFrame;
+      const importantDestinations = new Set(['document', 'iframe', 'frame', 'script', 'empty']);
+
+      this.tap(diagnosticFrame.hooks.init.post, (context) => {
+        const pageWindow = (context as { window: Window }).window;
+        pageWindow.addEventListener('error', (event) => {
+          const failure = classifyPageFailure(event.message, event.target);
+          if (!failure) return;
+          report({
+            tabId,
+            site: getPageHost(),
+            ...failure,
+          });
+        }, true);
+        pageWindow.addEventListener('unhandledrejection', (event) => {
+          const failure = classifyPageFailure(event.reason);
+          if (!failure) return;
+          report({
+            tabId,
+            site: getPageHost(),
+            ...failure,
+          });
+        });
+      });
+
+      this.tap(diagnosticFrame.hooks.error.request, (context) => {
+        const requestContext = context as {
+          rawrequest?: { destination?: string };
+          error?: unknown;
+        };
+        const destination = requestContext.rawrequest?.destination || 'resource';
+        if (!importantDestinations.has(destination)) return;
+        const errorName = requestContext.error instanceof Error ? requestContext.error.name : '';
+        const errorMessage = requestContext.error instanceof Error
+          ? requestContext.error.message
+          : String(requestContext.error ?? '');
+        if (errorName === 'AbortError') return;
+        const tlsFailure = /\bssl\b|\btls\b|certificate|handshake/i.test(errorMessage);
+
+        report({
+          tabId,
+          site: getPageHost(),
+          code: tlsFailure ? 'TLS connection failed' : 'Request failed',
+          destination: displayRequestDestination(destination),
+          message: tlsFailure
+            ? 'The encrypted connection to the site could not be established. TLS and certificate checks remain enabled.'
+            : errorName === 'TypeError'
+            ? 'No HTTP response was received. This may be a site or proxy network failure.'
+            : 'The request ended before an HTTP response was received.',
+        });
+      });
+
+      this.tap(diagnosticFrame.fetchHandler.hooks.fetch.preresponse, (context, props) => {
+        const responseContext = context as {
+          parsed?: { destination?: string; url?: unknown };
+        };
+        const responseProps = props as { response?: { status?: number } };
+        const status = responseProps.response?.status;
+        const destination = responseContext.parsed?.destination || 'resource';
+        if (!Number.isInteger(status) || (status as number) < 400 || !importantDestinations.has(destination)) return;
+        const responseHost = diagnosticHost(responseContext.parsed?.url);
+
+        report({
+          tabId,
+          site: responseHost === 'unknown host' ? getPageHost() : responseHost,
+          code: `HTTP ${status}`,
+          destination: displayRequestDestination(destination),
+          message: status === 401
+            ? 'This resource returned 401. Some background requests require a session; this alone does not mean sign-in failed.'
+            : status === 500
+              ? 'This request returned 500. Compare the same page directly to tell whether the site or proxy transport is failing.'
+              : `This resource returned HTTP ${status}.`,
+        });
+      });
+    }
+  })();
+}
+
+===== END EXCERPT =====
+
+===== BEGIN EXCERPT: artifacts/tpgs-proxy-server/src/App.tsx lines 941-986 — bootstrap loading and one-time runtime initialization =====
+function loadBootstrapScript(): Promise<void> {
+  if (typeof window.initBootstrap === 'function') return Promise.resolve();
+
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = '/bootstrap-init.js';
+    script.async = true;
+
+    const cleanup = () => {
+      script.removeEventListener('load', onLoad);
+      script.removeEventListener('error', onError);
+    };
+    const onLoad = () => {
+      cleanup();
+      if (typeof window.initBootstrap === 'function') resolve();
+      else reject(new Error('Scramjet bootstrap endpoint loaded without an initializer.'));
+    };
+    const onError = () => {
+      cleanup();
+      script.remove();
+      reject(new Error('Scramjet bootstrap endpoint could not be loaded.'));
+    };
+
+    script.addEventListener('load', onLoad);
+    script.addEventListener('error', onError);
+    document.head.append(script);
+  });
+}
+
+function initializeProxyRuntime(): Promise<ScramjetController> {
+  if (!window.scramjetBootstrapPromise) {
+    window.scramjetBootstrapPromise = loadBootstrapScript()
+      .then(() => {
+        if (typeof window.initBootstrap !== 'function') {
+          throw new Error('Scramjet bootstrap endpoint did not load.');
+        }
+        return window.initBootstrap();
+      })
+      .catch((error: unknown) => {
+        window.scramjetBootstrapPromise = undefined;
+        throw error;
+      });
+  }
+
+  return window.scramjetBootstrapPromise;
+}
+===== END EXCERPT =====
+
+===== BEGIN EXCERPT: artifacts/tpgs-proxy-server/src/App.tsx lines 1422-1575 — runtime readiness and proxy frame/plugin wiring (React state callbacks are shown for adaptation) =====
+  useEffect(() => {
+    if (proxyEngine !== 'scramjet' || apiRuntimeState !== 'ready' || controller || bootstrapState !== 'pending') return;
+    let cancelled = false;
+    void initializeProxyRuntime().then((runtime) => {
+      if (!cancelled) {
+        setController(runtime);
+        setBootstrapState('ready');
+      }
+    }).catch((error: unknown) => {
+      if (!cancelled) {
+        setBootstrapError(error instanceof Error ? error.message : String(error));
+        setBootstrapState('error');
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [apiRuntimeState, controller, bootstrapState, proxyEngine]);
+
+  useEffect(() => {
+    if (!controller) return;
+    const utils = window.$scramjetUtils;
+    if (!utils) {
+      setFrameError('Scramjet utilities did not load from the server.');
+      return;
+    }
+    tabs.forEach((tab) => {
+      const element = iframeRefs.current[tab.id];
+      if (!element || frames.current[tab.id]) return;
+      try {
+        let currentPageUrl = tab.url;
+        let currentPageHost = diagnosticHost(tab.url);
+        const watcher = new utils.UrlWatcherPlugin((url) => {
+          const observedHost = diagnosticHost(url);
+          if (observedHost !== 'unknown host') currentPageHost = observedHost;
+          let targetUrl: URL | null = null;
+          try {
+            targetUrl = new URL(url);
+          } catch {
+            // Keep reporting the URL even if the site exposes a malformed value.
+          }
+          if (targetUrl && (targetUrl.protocol === 'http:' || targetUrl.protocol === 'https:')) {
+            currentPageUrl = targetUrl.href;
+          }
+          const isChatGptUndefined = targetUrl?.hostname.toLowerCase() === 'chatgpt.com'
+            && targetUrl.pathname.replace(/\/+$/, '') === '/undefined';
+          if (isChatGptUndefined && !chatgptUndefinedRecovery.current[tab.id]) {
+            chatgptUndefinedRecovery.current[tab.id] = true;
+            const homeUrl = 'https://chatgpt.com/';
+            recordProxyDiagnostic({
+              tabId: tab.id,
+              site: 'chatgpt.com',
+              code: 'Invalid redirect',
+              destination: 'document',
+              message: 'The site navigated to /undefined; the proxy tried its home page once.',
+            });
+            setFrameError('');
+            setTabs((previous) => previous.map((item) => item.id === tab.id
+              ? { ...item, url: homeUrl, title: 'ChatGPT', favicon: undefined, faviconFallback: faviconFallbackFromUrl(homeUrl), home: false }
+              : item));
+            queueMicrotask(() => {
+              const currentFrame = frames.current[tab.id];
+              if (!currentFrame) return;
+              try {
+                const result = currentFrame.go(homeUrl);
+                if (result instanceof Promise) {
+                  void result.catch((error: unknown) => setFrameError(error instanceof Error ? error.message : String(error)));
+                }
+              } catch (error) {
+                setFrameError(error instanceof Error ? error.message : String(error));
+              }
+            });
+            return;
+          }
+          if (isChatGptUndefined) {
+            setFrameError('ChatGPT returned to /undefined after one recovery attempt. Its sign-in flow may be blocked in this proxy.');
+            recordProxyDiagnostic({
+              tabId: tab.id,
+              site: 'chatgpt.com',
+              code: 'Repeated invalid redirect',
+              destination: 'document',
+              message: 'The site returned to /undefined after the one-time recovery.',
+            });
+          } else {
+            setFrameError((current) => current.startsWith('ChatGPT returned to /undefined') ? '' : current);
+          }
+          const title = siteNameFromUrl(url);
+          setTabs((previous) => previous.map((item) => item.id === tab.id
+            ? { ...item, url, title, favicon: undefined, faviconFallback: faviconFallbackFromUrl(url) }
+            : item));
+          window.setTimeout(() => {
+            try {
+              const document = element.contentDocument;
+              const challengeText = `${document?.title || ''}\n${document?.body?.innerText?.slice(0, 1600) || ''}`.toLowerCase();
+              const documentTitle = document?.title?.replace(/\s+/g, ' ').trim();
+              const titleFromDocument = documentTitle && !/tpg'?s proxy server/i.test(documentTitle)
+                ? documentTitle
+                : siteNameFromUrl(currentPageUrl);
+              const favicon = faviconFallbackFromUrl(currentPageUrl);
+              setTabs((previous) => previous.map((item) => item.id === tab.id
+                ? { ...item, title: titleFromDocument, favicon, faviconFallback: faviconFallbackFromUrl(currentPageUrl) }
+                : item));
+              if (currentPageHost === 'accounts.google.com'
+                && /this browser or app may not be secure|try using a different browser/.test(challengeText)) {
+                recordProxyDiagnostic({
+                  tabId: tab.id,
+                  site: currentPageHost,
+                  code: 'Provider sign-in blocked',
+                  destination: 'document',
+                  message: 'Google refused this proxied browser session. The proxy cannot bypass this provider security check.',
+                });
+              } else if (/just a moment|performing security verification|verify (that )?you are human|checking your browser/.test(challengeText)) {
+                recordProxyDiagnostic({
+                  tabId: tab.id,
+                  site: currentPageHost,
+                  code: 'Site security challenge',
+                  destination: 'document',
+                  message: 'The site is asking for a security verification; the proxy does not bypass it.',
+                });
+              }
+            } catch {
+              // Cross-origin or not-yet-loaded documents cannot be inspected.
+            }
+          }, 1800);
+        });
+        const escapedLinks = new utils.CatchEscapedLinksPlugin(
+          (url) => new URL(`/?goto=${encodeURIComponent(url.href)}`, window.location.origin),
+        );
+        const diagnostics = createProxyDiagnosticsPlugin(utils, tab.id, () => currentPageHost, recordProxyDiagnostic);
+        const frame = controller.createFrame(element, {
+          // Sign-in popups need Scramjet's native window.open behavior and handle.
+          plugins: [
+            watcher,
+            escapedLinks,
+            new utils.EventHandlerPlugin({ events: ['click', 'auxclick'] }),
+            createProxyNewTabPlugin(utils, () => currentPageUrl, openProxyTabFromSite),
+            createFindInPageShortcutPlugin(utils, dispatchFindShortcut),
+            createMicrosoftAuthConfigLinkPlugin(utils),
+            createGoogleSignInLayoutPlugin(utils, () => currentPageHost),
+            createProviderFetchCompatibilityPlugin(utils, () => currentPageHost),
+            createAdBlockingPlugin(utils, () => adBlockEnabledRef.current),
+            diagnostics,
+          ],
+        });
+        frames.current[tab.id] = frame;
+        if (tab.pendingUrl) {
+          void frame.go(tab.pendingUrl);
+          setTabs((previous) => previous.map((item) => item.id === tab.id ? { ...item, pendingUrl: '' } : item));
+        }
+      } catch (error) {
+        setFrameError(error instanceof Error ? error.message : String(error));
+      }
+    });
+  }, [controller, tabs, openProxyTabFromSite, recordProxyDiagnostic, proxyEngine, dispatchFindShortcut]);
+===== END EXCERPT =====
+
+===== BEGIN DEPENDENCY EXCERPT: artifacts/api-server/package.json =====
+{
+  "dependencies": {
+    "@mercuryworkshop/proxy-bootstrap": "^0.0.5",
+    "express": "^5.2.1",
+    "cors": "^2.8.6",
+    "pino": "^9.14.0",
+    "pino-http": "^10.5.0"
+  }
+}
+===== END DEPENDENCY EXCERPT =====

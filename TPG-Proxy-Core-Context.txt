@@ -1,0 +1,30 @@
+TPG PROXY CORE — CONTEXT AND USE
+
+SCOPE
+This package is only for embedding the actual Scramjet/Wisp proxy runtime into another site. It is not a full-project rebuild and does not contain TPG’s page UI or unrelated application APIs.
+
+INCLUDED
+- Scramjet bootstrap runtime startup and HTTP request routing adapter.
+- Wisp WebSocket upgrade handoff and the API server startup entry point.
+- Health/proxy-status endpoints and Replit route configuration for bootstrap, service-worker, runtime assets, and Wisp.
+- Browser-side bootstrap initialization and selected proxy-frame/plugin logic: navigation, compatibility hooks, ad-blocking, and diagnostics.
+- Small reusable auth-flow and ad-blocking helpers.
+- Relevant runtime package dependencies.
+
+NOT INCLUDED
+- HTML/UI, styling, tabs/toolbar rendering, page settings, bookmark UI/data, account/social APIs, storage/image routes, password-vault UI, TPG Reader, database modules, or the full project dependency lockfile. The destination website must provide its own interface and implement any UI behavior it wants.
+- The upstream Scramjet engine source. The implementation depends on @mercuryworkshop/proxy-bootstrap, which downloads runtime files when the backend starts.
+
+HOW TO INTEGRATE
+1. Use the source transcript as reference and split the labeled sections into real .ts/.js modules. TXT itself cannot run.
+2. Add a Node backend that starts the Scramjet runtime and sends HTTP requests and WebSocket upgrades to its runtime handlers.
+3. Route the required paths from artifacts/api-server/.replit-artifact/artifact.toml to that backend, including /api/proxy/status, /bootstrap-init.js, /sw.js, /controller, /scram, /clients, and /wisp/.
+4. In the site’s client code, wait for the backend to report ready, load /bootstrap-init.js, call initBootstrap once, create a proxy frame, and navigate using its controller. Adapt the React-state callbacks in the excerpt to the host site’s own UI/state.
+5. Use HTTPS and a host that supports a long-running Node process and Wisp WebSockets. Static hosting alone cannot run the proxy backend.
+
+BOUNDARIES
+- The source excerpt is an integration reference, not a complete standalone package. The receiving AI still needs to wire a minimal backend app/router and the host website’s UI.
+- No credentials, database data, or external auth/storage configuration are included.
+- Before public exposure, implement and test server-side access control, an approved-site policy where appropriate, rate/connection limits, and abuse monitoring. The existing integration is not a safe unrestricted public proxy; CORS and frontend checks are not access controls.
+- Do not use compatibility hooks to bypass a site's sign-in, anti-bot verification, or access restrictions.
+- @mercuryworkshop/proxy-bootstrap is AGPL-3.0-only. Review the license terms before distributing or operating a modified proxy.
