@@ -1,0 +1,45 @@
+TPG PROXY INTEGRATION — CONTEXT AND USAGE
+
+PURPOSE
+This handoff is for another coding AI to integrate TPG’s proxy capability into an existing website whose owner will supply the page UI. It intentionally contains no page HTML, JSX, CSS, images, or UI components. The source transcript contains non-UI server modules, reusable browser logic, workspace manifests, and selected runtime-only excerpts from the existing app.
+
+The runtime excerpts may contain strings used to rewrite proxied provider responses; they are not markup for the host website’s interface.
+
+WHAT IS INCLUDED
+- The Express API server and its routes for health, Scramjet status, account data, social data, storage, images, and TPG Reader.
+- The Scramjet bootstrap adapter and Wisp WebSocket upgrade handling.
+- Shared database schema and generated API contracts/client packages.
+- Reusable browser logic for bookmarks/import parsing, encrypted password-vault data, ad blocking, auth-flow detection, and TPG Reader parsing.
+- Non-JSX Scramjet client runtime excerpts: bootstrap readiness, compatibility plugins, diagnostics, and navigation hooks.
+- Workspace dependency manifests and deployment route configuration.
+
+WHAT IS NOT INCLUDED
+- The existing browser UI or HTML templates. Those are omitted by request; the target website must provide its own UI and connect it to the included logic.
+- The complete App.tsx component. Current UI behaviors such as tabs, settings, dialogs, and toolbar wiring are intertwined with React state and JSX there; this handoff describes them but does not include UI code.
+- The upstream Scramjet engine source. The project depends on @mercuryworkshop/proxy-bootstrap and downloads runtime files when the backend starts.
+- Secrets, local databases, user records, auth-provider account configuration, uploaded files, or installed/build output.
+
+CURRENT APP CAPABILITY CONTEXT
+The existing product provides Scramjet browsing with multiple tabs, address/search navigation, quick links, local bookmarks and bookmark import/export, configurable search/accent settings, a password vault with encrypted browser-side payloads and compatible CSV import, optional cloud bookmark/account sync, proxy runtime status and diagnostics, Ctrl+F find-in-page, ad-blocking settings, provider compatibility handling for Google and Microsoft sign-in flows, an extension listing/store UI, social profiles/conversations, image/storage APIs, and TPG Reader. TPG Reader is a separate read-only mode limited to approved host families; it does not support page scripts, forms, sign-in, or media. Several of these features are currently coupled to the omitted React UI, so implementing them in another site requires rebuilding the UI and its state wiring.
+
+HOW THE PROXY CONNECTS
+1. The API server starts and calls @mercuryworkshop/proxy-bootstrap to prepare Scramjet routes.
+2. The server exposes the bootstrap/service-worker/runtime paths listed in artifacts/api-server/.replit-artifact/artifact.toml. A host outside Replit must route those paths to the API server.
+3. The browser loads /bootstrap-init.js only after the API reports the runtime ready, then calls initBootstrap once per page.
+4. The client creates a Scramjet frame and navigates through the frame controller. The API server handles Wisp WebSocket upgrades at /wisp/.
+5. The embedding host needs an HTTPS origin, a reachable long-running Node backend, and WebSocket support. Static GitHub Pages alone cannot run the API or Wisp server. Cross-origin deployment also needs deliberate backend-origin configuration and browser-compatible security headers.
+
+REBUILD STEPS
+- Use Node.js 24 and pnpm.
+- Install from the source workspace using pnpm install --frozen-lockfile.
+- Check with pnpm run typecheck.
+- Run the API and web development commands listed in replit.md as a reference; adapt the host router and environment to the destination platform.
+- Set DATABASE_URL, CLERK_SECRET_KEY, CLERK_PUBLISHABLE_KEY, and PRIVATE_OBJECT_DIR where their features are enabled. Frontend configuration may use VITE_CLERK_PUBLISHABLE_KEY, VITE_CLERK_PROXY_URL, and VITE_API_BASE_URL. Store values only in the destination platform’s secret manager.
+
+SECURITY AND HOSTING LIMITS
+This code is a project integration reference, not approval to publish an unrestricted public proxy. Before public exposure, add and test server-side user authorization, approved-site policy where applicable, rate/connection limits, abuse monitoring, and safe WebSocket handling. CORS and client-side checks do not provide access control. Do not bypass a destination site’s sign-in, anti-bot challenge, or access restrictions; provider compatibility code only repairs known browser configuration issues and must not defeat provider security checks.
+
+The API routes use PostgreSQL and platform-specific storage/auth configuration. The source archive cannot recreate live accounts or data. The project’s @mercuryworkshop/proxy-bootstrap dependency is AGPL-3.0-only; review and satisfy its license requirements before distributing or operating a modified proxy.
+
+HOW TO USE THESE FILES WITH ANOTHER AI
+Upload both TXT files. Ask the AI to read the context first, then identify the smallest set of code needed for the target site and produce real .ts/.js modules with their original filenames. Tell it which hosting platform and authorized sites are intended. Do not ask it to paste the source transcript into a web page; the transcript is reference material and is not executable until separated into source files, installed with dependencies, and connected to a running backend.
